@@ -1,0 +1,39 @@
+<%~ include('./nav.eta') %>
+
+<section class="page-head">
+  <h1>Device Lock Overrides</h1>
+</section>
+
+<% for (const m of it.members) { %>
+  <div class="card">
+    <h2><%= m.avatar_emoji %> <%= m.display_name %> (<code><%= m.ha_key %></code>)</h2>
+    <% if (m.override) { %>
+      <p class="badge badge-warn">Active: <strong><%= m.override.mode %></strong> · Expires: <%= m.override.expiresHuman %></p>
+      <form action="/admin/overrides/<%= m.id %>/clear" method="post" class="inline-form">
+        <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+        <button type="submit" class="btn btn-secondary btn-sm">Clear Override</button>
+      </form>
+    <% } else { %>
+      <p class="muted">No active override (automatic rule applies).</p>
+    <% } %>
+
+    <form action="/admin/overrides" method="post" class="form-row override-form">
+      <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+      <input type="hidden" name="member_id" value="<%= m.id %>">
+      <div class="field">
+        <label>Mode
+          <select name="mode">
+            <option value="force_unlock">Force Unlock</option>
+            <option value="force_lock">Force Lock</option>
+          </select>
+        </label>
+      </div>
+      <div class="field">
+        <label>Until time (optional)
+          <input type="time" name="expires_time">
+        </label>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm">Apply Override</button>
+    </form>
+  </div>
+<% } %>

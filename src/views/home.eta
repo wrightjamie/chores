@@ -1,0 +1,39 @@
+<section class="home-intro">
+  <h1>Who’s checking in?</h1>
+  <p class="muted">Tap your name to see your chores.</p>
+</section>
+
+<% if (it.children && it.children.length > 0) { %>
+<section aria-labelledby="children-heading" class="tile-section">
+  <h2 id="children-heading">Children</h2>
+  <div class="tile-grid">
+    <% for (const m of it.children) { %>
+      <% const href = (it.member && it.member.id === m.id) ? '/me' : `/login?u=${encodeURIComponent(m.username)}`; %>
+      <a href="<%= href %>" class="member-tile" data-colour="<%= m.colour %>">
+        <span class="tile-avatar" aria-hidden="true"><%= m.avatar_emoji %></span>
+        <span class="tile-name"><%= m.display_name %></span>
+        <% if (it.member && m.lockState) { %>
+          <span class="lock-pill <%= m.lockState.locked ? 'is-locked' : 'is-unlocked' %>">
+            <%= m.lockState.locked ? '🔒 Locked' : '🔓 Unlocked' %>
+          </span>
+        <% } %>
+      </a>
+    <% } %>
+  </div>
+</section>
+<% } %>
+
+<% if (it.parents && it.parents.length > 0) { %>
+<section aria-labelledby="parents-heading" class="tile-section">
+  <h2 id="parents-heading">Parents</h2>
+  <div class="tile-grid">
+    <% for (const m of it.parents) { %>
+      <% const href = (it.member && it.member.id === m.id) ? (m.role === 'parent' ? '/admin' : '/me') : `/login?u=${encodeURIComponent(m.username)}`; %>
+      <a href="<%= href %>" class="member-tile" data-colour="<%= m.colour %>">
+        <span class="tile-avatar" aria-hidden="true"><%= m.avatar_emoji %></span>
+        <span class="tile-name"><%= m.display_name %></span>
+      </a>
+    <% } %>
+  </div>
+</section>
+<% } %>

@@ -1,0 +1,39 @@
+<%~ include('./nav.eta') %>
+
+<section class="page-head">
+  <h1>Chores</h1>
+  <a href="/admin/chores/new" class="btn btn-primary">+ New Chore</a>
+</section>
+
+<div class="card">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Chore</th>
+        <th>Schedule</th>
+        <th>Assignment</th>
+        <th>QC</th>
+        <th>Status</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% for (const c of it.chores) { %>
+        <tr>
+          <td><%= c.icon %> <strong><%= c.title %></strong></td>
+          <td><%= c.schedule.type %></td>
+          <td><%= c.assignment.type %></td>
+          <td><%= c.requires_approval ? '👀 Yes' : 'No' %></td>
+          <td><span class="badge"><%= c.active ? 'Active' : 'Inactive' %></span></td>
+          <td class="actions-cell">
+            <a href="/admin/chores/<%= c.id %>/edit" class="btn btn-secondary btn-sm">Edit</a>
+            <form action="/admin/chores/<%= c.id %>/toggle" method="post" class="inline-form">
+              <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+              <button type="submit" class="btn btn-secondary btn-sm"><%= c.active ? 'Deactivate' : 'Activate' %></button>
+            </form>
+          </td>
+        </tr>
+      <% } %>
+    </tbody>
+  </table>
+</div>

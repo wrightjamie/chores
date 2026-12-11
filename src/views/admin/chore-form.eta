@@ -1,0 +1,185 @@
+<%~ include('./nav.eta') %>
+
+<% const c = it.chore; %>
+<% const action = c ? `/admin/chores/${c.id}` : '/admin/chores'; %>
+
+<section class="page-head">
+  <h1><%= c ? `Edit: ${c.title}` : 'New Chore' %></h1>
+  <a href="/admin/chores" class="btn btn-secondary">Back</a>
+</section>
+
+<% if (it.errorMsg) { %>
+  <div class="alert alert-danger" role="alert">❌ <%= it.errorMsg %></div>
+<% } %>
+
+<form action="<%= action %>" method="post" class="card stack-form" data-chore-form>
+  <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+
+  <div class="form-row">
+    <div class="field">
+      <label for="title">Title</label>
+      <input type="text" id="title" name="title" value="<%= c ? c.title : '' %>" required>
+    </div>
+    <div class="field field-sm">
+      <label for="icon">Icon</label>
+      <input type="text" id="icon" name="icon" value="<%= c ? c.icon : '✅' %>">
+    </div>
+  </div>
+
+  <div class="field">
+    <label for="description">Description (optional)</label>
+    <input type="text" id="description" name="description" value="<%= c ? c.description : '' %>">
+  </div>
+
+  <fieldset>
+    <legend>Assignment</legend>
+    <div class="field">
+      <label for="assignment_type">Type</label>
+      <select id="assignment_type" name="assignment_type" data-toggle-source="assignment">
+        <% const atype = c ? c.assignment.type : 'member'; %>
+        <option value="member" <%= atype === 'member' ? 'selected' : '' %>>Single member</option>
+        <option value="each" <%= atype === 'each' ? 'selected' : '' %>>Each listed member</option>
+        <option value="alternate" <%= atype === 'alternate' ? 'selected' : '' %>>Alternate (turn-based)</option>
+        <option value="rotate_weekly" <%= atype === 'rotate_weekly' ? 'selected' : '' %>>Rotate weekly</option>
+      </select>
+    </div>
+
+    <div class="field" data-assign-group="single">
+      <label for="member_id">Member</label>
+      <select id="member_id" name="member_id">
+        <% for (const m of it.members) { %>
+          <option value="<%= m.id %>" <%= c && c.assignment.member_id === m.id ? 'selected' : '' %>><%= m.display_name %></option>
+        <% } %>
+      </select>
+    </div>
+
+    <div class="field" data-assign-group="multi">
+      <span>Members (in order)</span>
+      <div class="checkbox-grid">
+        <% const selectedIds = c && c.assignment.member_ids ? c.assignment.member_ids : []; %>
+        <% for (const m of it.members) { %>
+          <label class="checkbox-row">
+            <input type="checkbox" name="member_ids" value="<%= m.id %>" <%= selectedIds.includes(m.id) ? 'checked' : '' %>>
+            <span><%= m.display_name %></span>
+          </label>
+        <% } %>
+      </div>
+    </div>
+
+    <div class="field" data-assign-group="rotate">
+      <label for="assign_week_offset">Weekly offset</label>
+      <input type="number" id="assign_week_offset" name="assign_week_offset" value="<%= c && c.assignment.week_offset != null ? c.assignment.week_offset : 0 %>">
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Schedule</legend>
+    <% const stype = c ? c.schedule.type : 'daily'; %>
+    <div class="field">
+      <label for="schedule_type">Schedule type</label>
+      <select id="schedule_type" name="schedule_type" data-toggle-source="schedule">
+        <option value="daily" <%= stype === 'daily' ? 'selected' : '' %>>Daily (selected weekdays)</option>
+        <option value="every_n_weeks" <%= stype === 'every_n_weeks' ? 'selected' : '' %>>Every N weeks</option>
+        <option value="trigger" <%= stype === 'trigger' ? 'selected' : '' %>>Trigger-only (e.g. Dinner)</option>
+      </select>
+    </div>
+
+    <div data-sched-group="daily">
+      <div class="checkbox-grid">
+        <% const days = c && c.schedule.days ? c.schedule.days : [1, 2, 3, 4, 5]; %>
+        <% const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']; %>
+        <% for (let d = 1; d <= 7; d += 1) { %>
+          <label class="checkbox-row">
+            <input type="checkbox" name="days" value="<%= d %>" <%= days.includes(d) ? 'checked' : '' %>>
+            <span><%= dayLabels[d - 1] %></span>
+          </label>
+        <% } %>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="daily_appears">Appears at</label>
+          <input type="time" id="daily_appears" name="daily_appears" value="<%= c && c.schedule.appears ? c.schedule.appears : '06:00' %>">
+        </div>
+        <div class="field">
+          <label for="daily_due">Due at</label>
+          <input type="time" id="daily_due" name="daily_due" value="<%= c && c.schedule.due ? c.schedule.due : '07:00' %>">
+        </div>
+      </div>
+    </div>
+
+    <div data-sched-group="every_n_weeks">
+      <div class="form-row">
+        <div class="field">
+          <label for="interval">Every N weeks</label>
+          <input type="number" id="interval" name="interval" min="1" max="52" value="<%= c && c.schedule.interval ? c.schedule.interval : 1 %>">
+        </div>
+        <div class="field">
+          <label for="week_offset">Week offset</label>
+          <input type="number" id="week_offset" name="week_offset" min="0" value="<%= c && c.schedule.week_offset != null ? c.schedule.week_offset : 0 %>">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="weekly_appears_day">Appears day (1=Mon..7=Sun)</label>
+          <input type="number" id="weekly_appears_day" name="weekly_appears_day" min="1" max="7" value="<%= c && c.schedule.appears?.day ? c.schedule.appears.day : 1 %>">
+        </div>
+        <div class="field">
+          <label for="weekly_appears_time">Appears time</label>
+          <input type="time" id="weekly_appears_time" name="weekly_appears_time" value="<%= c && c.schedule.appears?.time ? c.schedule.appears.time : '00:00' %>">
+        </div>
+        <div class="field">
+          <label for="weekly_due_day">Due day (1=Mon..7=Sun)</label>
+          <input type="number" id="weekly_due_day" name="weekly_due_day" min="1" max="7" value="<%= c && c.schedule.due?.day ? c.schedule.due.day : 4 %>">
+        </div>
+        <div class="field">
+          <label for="weekly_due_time">Due time</label>
+          <input type="time" id="weekly_due_time" name="weekly_due_time" value="<%= c && c.schedule.due?.time ? c.schedule.due.time : '19:00' %>">
+        </div>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Overdue Impacts & Options</legend>
+    <% const impacts = c ? c.impacts : ['notify_assignee', 'ha_lock_devices']; %>
+    <div class="checkbox-grid">
+      <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="notify_assignee" <%= impacts.includes('notify_assignee') ? 'checked' : '' %>><span>Notify assignee</span></label>
+      <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="notify_parents" <%= impacts.includes('notify_parents') ? 'checked' : '' %>><span>Notify parents</span></label>
+      <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="ha_lock_devices" <%= impacts.includes('ha_lock_devices') ? 'checked' : '' %>><span>Lock devices via Home Assistant</span></label>
+      <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="ha_webhook" <%= impacts.includes('ha_webhook') ? 'checked' : '' %>><span>Custom HA action</span></label>
+    </div>
+
+    <div class="form-row">
+      <div class="field">
+        <label for="overdue_ha_action">Custom HA action string (optional)</label>
+        <input type="text" id="overdue_ha_action" name="overdue_ha_action" value="<%= c && c.overdue_ha_action ? c.overdue_ha_action : '' %>">
+      </div>
+      <div class="field">
+        <label for="reminder_minutes_before">Reminder minutes before due (optional)</label>
+        <input type="number" id="reminder_minutes_before" name="reminder_minutes_before" min="1" value="<%= c && c.reminder_minutes_before != null ? c.reminder_minutes_before : '' %>">
+      </div>
+    </div>
+
+    <div class="checkbox-grid">
+      <label class="checkbox-row"><input type="checkbox" name="requires_approval" value="1" <%= c && c.requires_approval ? 'checked' : '' %>><span>Requires parent approval (Quality Control)</span></label>
+      <label class="checkbox-row"><input type="checkbox" name="pause_on_holiday" value="1" <%= !c || c.pause_on_holiday ? 'checked' : '' %>><span>Pause during chore pause</span></label>
+      <label class="checkbox-row"><input type="checkbox" name="pause_on_school_holiday" value="1" <%= c && c.pause_on_school_holiday ? 'checked' : '' %>><span>Pause during school holidays</span></label>
+    </div>
+  </fieldset>
+
+  <button type="submit" class="btn btn-primary btn-lg">Save Chore</button>
+</form>
+
+<% if (it.preview && it.preview.length > 0) { %>
+  <section class="card">
+    <h2>Next 4 Weeks Preview</h2>
+    <table class="data-table">
+      <thead><tr><th>Date</th><th>Appears</th><th>Due</th></tr></thead>
+      <tbody>
+        <% for (const p of it.preview) { %>
+          <tr><td><%= p.date %></td><td><%= p.appears %></td><td><%= p.due %></td></tr>
+        <% } %>
+      </tbody>
+    </table>
+  </section>
+<% } %>

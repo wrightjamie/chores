@@ -1,0 +1,146 @@
+# Chores
+
+A self-hosted family chores & to-do web app built with Node.js 22, Fastify 5, SQLite, Luxon (`Europe/London`), Web Push (VAPID), and Home Assistant webhook integration.
+
+## Features
+
+- **Unlimited family members** (`parent` or `child` roles) with per-member colours, avatars, and optional Home Assistant device locking (`ha_key`).
+- **Flexible scheduling**: weekday/daily chores, `every_n_weeks` (weekly/fortnightly with DST-safe & 53-week-safe `week_index`), `alternate` (turn-based, advances only on completion/excuse), `rotate_weekly`, and on-demand **Triggers** (e.g. `Dinner` with warning countdown).
+- **Quality Control**: optional per-chore `requires_approval` so a parent must approve before completion counts or devices unlock.
+- **Configurable overdue impacts**: `notify_assignee`, `notify_parents`, `ha_lock_devices`, `ha_webhook` custom actions, or visual-only.
+- **Web Push & PWA**: installable home-screen app (`manifest.webmanifest` + `sw.js`), `✅ Done` / `✅ Approve` notification actions, app badge count, and quiet hours / weekday school-hours suppression (bypassed during a School Holiday).
+- **Home Assistant integration**: outbound webhook on lock state change & reconciliation + inbound `/api/v1/status` and `/api/v1/triggers/:slug/fire` (`/cancel`) endpoints.
+
+## Environment Variables
+
+Copy `.env.example` for local development. In production, set real values in **Dockhand's encrypted environment variables** (never commit secrets).
+
+| Variable                 | Default                      | Description                                                        |
+| ------------------------ | ---------------------------- | ------------------------------------------------------------------ |
+| `PORT`                   | `3000`                       | Internal HTTP listen port (`9992:3000` in `compose.yaml`)          |
+| `TZ`                     | `Europe/London`              | Scheduling & display timezone                                      |
+| `PUBLIC_URL`             | `https://chores.example.com` | Public HTTPS URL (enables `__Host-sid` secure cookies & HSTS)      |
+| `TRUST_PROXY`            | `1`                          | Trust `X-Forwarded-For` from Synology DSM Reverse Proxy            |
+| `DATABASE_PATH`          | `/data/chores.db`            | SQLite database path (WAL mode)                                    |
+| `DATA_DIR`               | `./data`                     | Host directory mounted to `/data` in `compose.yaml`                |
+| `SESSION_SECRET`         | —                            | Random 32+ char secret (`openssl rand -hex 32`)                    |
+| `VAPID_PUBLIC_KEY`       | —                            | Web Push VAPID public key (`npx web-push generate-vapid-keys`)     |
+| `VAPID_PRIVATE_KEY`      | —                            | Web Push VAPID private key                                         |
+| `VAPID_SUBJECT`          | `mailto:you@example.com`     | Contact URI for VAPID                                              |
+| `HA_WEBHOOK_URL`         | —                            | Home Assistant LAN webhook URL (contains secret webhook ID)        |
+| `LOCK_RECONCILE_MINUTES` | `5`                          | Periodic lock-state resend interval in minutes                     |
+| `BACKUP_KEEP_DAYS`       | `14`                         | Days to retain nightly `VACUUM INTO` backups under `/data/backups` |
+
+## Local Development & Tests
+
+```bash
+npm install
+npm run lint
+npm test
+npm run format:check
+```
+
+Run locally with a dev database:
+
+```bash
+cp .env.example .env
+# Edit .env with a dev SESSION_SECRET
+npm run seed
+npm run dev
+```
+
+## Production Deployment (Synology NAS + Dockhand)
+
+1. **Generate secrets** on your workstation:
+   - `SESSION_SECRET`: `openssl rand -hex 32`
+   - `VAPID_PUBLIC_KEY` & `VAPID_PRIVATE_KEY`: `npx web-push generate-vapid-keys`
+2. **Prepare NAS data directory**: create a persistent host directory (for example `/path/to/docker/chores/data`) writable by the container user (`node`, UID/GID `1000`), and set `DATA_DIR` to that path.
+3. **Deploy via Dockhand**:
+   - Point Dockhand at this Git repository (`compose.yaml`, port `9992:3000`, volume `${DATA_DIR:-./data}:/data`).
+   - Add all environment variables from `.env.example` into Dockhand's encrypted environment variables.
+4. **Configure Synology DSM Reverse Proxy**:
+   - Control Panel → Login Portal → Advanced → Reverse Proxy → Create:
+     - Source: `HTTPS`, Hostname `chores.example.com`, Port `443`
+     - Destination: `HTTP`, Hostname `localhost` (or your `<nas-ip>`), Port `9992`
+   - Assign your Let's Encrypt certificate to `chores.example.com`.
+5. **Create first parent user** (or run the starter seed):
+
+   ```bash
+   docker exec -it chores node scripts/create-user.js --role parent --username dad
+   ```
+
+   Or seed the starter family, bins, daily chores, and `Dinner` trigger:
+
+   ```bash
+   docker exec -it chores node scripts/seed.js
+   ```
+
+## Home Assistant Integration
+
+### Outbound Webhook (AdGuard Home Parental Control)
+
+Chores POSTs to `HA_WEBHOOK_URL` whenever lock state changes and every `LOCK_RECONCILE_MINUTES` minutes:
+
+```json
+{
+  "member": "son",
+  "locked": true,
+  "overdue": 1,
+  "outstanding": 3,
+  "reason": "Empty & fill the dishwasher",
+  "ha_actions": []
+}
+```
+
+Example Home Assistant automation (`automations.yaml`):
+
+```yaml
+alias: Chores - Toggle Kid Devices
+trigger:
+  - platform: webhook
+    webhook_id: !secret chores_webhook_id
+    local_only: true
+action:
+  - choose:
+      - conditions: "{{ trigger.json.member == 'son' }}"
+        sequence:
+          - service: "{{ 'switch.turn_on' if trigger.json.locked else 'switch.turn_off' }}"
+            target:
+              entity_id: switch.adguard_son_blocked
+      - conditions: "{{ trigger.json.member == 'daughter' }}"
+        sequence:
+          - service: "{{ 'switch.turn_on' if trigger.json.locked else 'switch.turn_off' }}"
+            target:
+              entity_id: switch.adguard_daughter_blocked
+```
+
+### Inbound API (`/api/v1/*`)
+
+Create an API token in `/admin/tokens` with `status:read` and `triggers:fire`:
+
+```yaml
+# configuration.yaml
+rest:
+  - resource: http://192.168.1.10:9992/api/v1/status
+    scan_interval: 60
+    headers:
+      Authorization: !secret chores_api_bearer
+    sensor:
+      - name: 'Son Chores Outstanding'
+        value_template: "{{ (value_json.members | selectattr('ha_key', 'eq', 'son') | first).outstanding }}"
+        json_attributes_path: "$.members[?(@.ha_key=='son')]"
+        json_attributes:
+          - locked
+          - overdue
+          - pending_approval
+          - next_due_at
+
+rest_command:
+  chores_fire_dinner:
+    url: http://192.168.1.10:9992/api/v1/triggers/dinner/fire
+    method: POST
+    headers:
+      Authorization: !secret chores_api_bearer
+      Content-Type: application/json
+    payload: '{}'
+```

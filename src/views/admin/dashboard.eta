@@ -1,0 +1,218 @@
+<%~ include('./nav.eta') %>
+
+<section class="page-head" data-admin-page>
+  <h1>Parent Dashboard</h1>
+  <div class="toolbar">
+    <button type="button" class="btn btn-secondary" data-dialog-open="school-holiday-dialog">
+      🏫 School holiday
+    </button>
+    <button type="button" class="btn btn-secondary" data-dialog-open="chore-pause-dialog">
+      ⏸️ Pause chores
+    </button>
+    <form action="/admin/rota/swap" method="post" class="inline-form">
+      <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+      <button type="submit" class="btn btn-secondary">🔄 Swap weekly rota (offset: <%= it.rotaOffset %>)</button>
+    </form>
+  </div>
+</section>
+
+<% if (it.flashMsg === 'rota_swapped') { %>
+  <div class="alert alert-success">🔄 Weekly rota swapped!</div>
+<% } %>
+
+<% if (it.activeSchool) { %>
+  <div class="alert alert-info holiday-banner">
+    <span>🏫 <strong><%= it.activeSchool.label %></strong> — returns <%= it.schoolReturnHuman || 'tomorrow' %></span>
+    <form action="/admin/holidays/<%= it.activeSchool.id %>/end-early" method="post" class="inline-form">
+      <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+      <button type="submit" class="btn btn-secondary btn-sm">End early</button>
+    </form>
+  </div>
+<% } %>
+
+<% if (it.activePause) { %>
+  <div class="alert alert-warn holiday-banner">
+    <span>⏸️ <strong><%= it.activePause.label %></strong> — <%= it.pauseReturnHuman ? `resumes ${it.pauseReturnHuman}` : 'until resumed' %></span>
+    <form action="/admin/holidays/<%= it.activePause.id %>/end-early" method="post" class="inline-form">
+      <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+      <button type="submit" class="btn btn-secondary btn-sm">End early</button>
+    </form>
+  </div>
+<% } %>
+
+<% if (it.qcQueue.length > 0) { %>
+<section class="card qc-section" aria-labelledby="qc-heading">
+  <h2 id="qc-heading">Waiting for Approval (<%= it.qcQueue.length %>)</h2>
+  <ul class="chore-list">
+    <% for (const item of it.qcQueue) { %>
+      <li class="chore-row">
+        <div class="chore-main">
+          <span class="chore-icon" aria-hidden="true"><%= item.icon %></span>
+          <div>
+            <div class="chore-title"><%= item.member_emoji %> <%= item.member_name %> — <%= item.title %></div>
+            <div class="chore-meta">Submitted <%= item.submittedHuman %> · Due <%= item.dueHuman %></div>
+          </div>
+        </div>
+        <div class="qc-actions">
+          <form action="/admin/occurrences/<%= item.id %>/approve" method="post" class="inline-form">
+            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+            <button type="submit" class="btn btn-primary btn-sm">✅ Approve</button>
+          </form>
+          <form action="/admin/occurrences/<%= item.id %>/reject" method="post" class="inline-form reject-form">
+            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+            <input type="text" name="reason" placeholder="Reason (optional)" aria-label="Rejection reason" class="input-sm">
+            <button type="submit" class="btn btn-danger btn-sm">🔄 Reject</button>
+          </form>
+        </div>
+      </li>
+    <% } %>
+  </ul>
+</section>
+<% } %>
+
+<section aria-labelledby="triggers-heading" class="card">
+  <h2 id="triggers-heading">Triggers</h2>
+  <% if (it.activeRuns.length > 0) { %>
+    <div class="active-runs">
+      <% for (const r of it.activeRuns) { %>
+        <div class="alert <%= r.status === 'pending' ? 'alert-warn' : 'alert-info' %>">
+          <span>
+            <%= r.icon %> <strong><%= r.name %></strong> —
+            <% if (r.status === 'pending') { %>
+              Starts in ~<span data-countdown="<%= r.secondsRemaining %>"><%= Math.ceil(r.secondsRemaining / 60) %>m</span> (<%= r.liveAtHuman %>)
+            <% } else { %>
+              Live now
+            <% } %>
+          </span>
+          <% if (r.status === 'pending') { %>
+            <form action="/admin/trigger-runs/<%= r.id %>/cancel" method="post" class="inline-form">
+              <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+              <button type="submit" class="btn btn-secondary btn-sm">Cancel</button>
+            </form>
+          <% } else { %>
+            <form action="/admin/trigger-runs/<%= r.id %>/end" method="post" class="inline-form">
+              <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+              <button type="submit" class="btn btn-secondary btn-sm">End early</button>
+            </form>
+          <% } %>
+        </div>
+      <% } %>
+    </div>
+  <% } %>
+
+  <div class="trigger-grid">
+    <% for (const t of it.triggers) { %>
+      <form action="/admin/triggers/<%= t.slug %>/fire" method="post" class="trigger-card">
+        <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+        <div class="trigger-head">
+          <span class="trigger-icon" aria-hidden="true"><%= t.icon %></span>
+          <strong><%= t.name %></strong>
+        </div>
+        <div class="trigger-opts">
+          <label>
+            Warn (min)
+            <input type="number" name="warning_minutes" value="<%= t.warning_minutes %>" min="0" max="120" class="input-xs">
+          </label>
+          <label>
+            Deadline
+            <select name="deadline_mode" class="input-xs">
+              <option value="">Default</option>
+              <option value="immediate">Immediate</option>
+              <option value="minutes">+45 min</option>
+            </select>
+            <input type="hidden" name="deadline_minutes" value="45">
+          </label>
+        </div>
+        <button type="submit" class="btn btn-primary">Fire <%= t.name %></button>
+      </form>
+    <% } %>
+  </div>
+</section>
+
+<section aria-labelledby="members-status-heading">
+  <h2 id="members-status-heading">Family Status & Home Assistant</h2>
+  <div class="status-grid">
+    <% for (const m of it.memberCards) { %>
+      <article class="card member-status-card" data-member-id="<%= m.id %>">
+        <header class="status-card-head">
+          <span aria-hidden="true"><%= m.avatar_emoji %></span>
+          <strong><%= m.display_name %></strong>
+          <% if (m.ha_key) { %>
+            <span class="lock-pill <%= m.computed.locked ? 'is-locked' : 'is-unlocked' %>">
+              <%= m.computed.locked ? '🔒 Locked' : '🔓 Unlocked' %>
+            </span>
+          <% } %>
+        </header>
+        <dl class="mini-stats">
+          <div><dt>Outstanding</dt><dd><%= m.computed.outstanding %></dd></div>
+          <div><dt>Overdue</dt><dd class="<%= m.computed.overdue > 0 ? 'text-danger' : '' %>"><%= m.computed.overdue %></dd></div>
+          <div><dt>Pending QC</dt><dd><%= m.computed.pending_approval %></dd></div>
+        </dl>
+        <% if (m.override) { %>
+          <p class="badge badge-warn">Override: <%= m.override.mode %></p>
+        <% } %>
+        <% if (m.isLockedOut) { %>
+          <p class="badge badge-danger">Login locked until <%= m.lockedUntilHuman %></p>
+        <% } %>
+        <% if (m.ha_key) { %>
+          <p class="muted small">HA Webhook: <%= m.lastResult || 'Not sent yet' %><%= m.lastSentAt ? ` (${m.lastSentAt})` : '' %></p>
+        <% } %>
+      </article>
+    <% } %>
+  </div>
+</section>
+
+<!-- Native Modal Dialog: School Holiday -->
+<dialog id="school-holiday-dialog" closedby="any" aria-labelledby="school-holiday-title">
+  <h1 id="school-holiday-title">🏫 School Holiday</h1>
+  <p class="muted">Disables school-hours alert suppression while active.</p>
+  <form action="/admin/holidays/quick" method="post" class="stack-form">
+    <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+    <input type="hidden" name="type" value="school_holiday">
+    <div class="dialog-presets">
+      <button type="submit" name="preset" value="1d" class="btn btn-secondary">1 day (today only)</button>
+      <button type="submit" name="preset" value="1w" class="btn btn-secondary">1 week (7 days)</button>
+    </div>
+    <hr>
+    <div class="field">
+      <label for="sh-return-date">Return to school on…</label>
+      <input type="date" id="sh-return-date" name="return_date">
+    </div>
+    <div class="field">
+      <label for="sh-label">Label</label>
+      <input type="text" id="sh-label" name="label" value="School holiday">
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-secondary" data-dialog-close="school-holiday-dialog" autofocus>Cancel</button>
+      <button type="submit" name="preset" value="custom" class="btn btn-primary">Save custom date</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Native Modal Dialog: Pause Chores -->
+<dialog id="chore-pause-dialog" closedby="any" aria-labelledby="chore-pause-title">
+  <h1 id="chore-pause-title">⏸️ Pause Chores</h1>
+  <p class="muted">Pauses holiday-flagged chores and cancels open occurrences.</p>
+  <form action="/admin/holidays/quick" method="post" class="stack-form">
+    <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+    <input type="hidden" name="type" value="chore_pause">
+    <div class="dialog-presets">
+      <button type="submit" name="preset" value="1d" class="btn btn-secondary">1 day (today)</button>
+      <button type="submit" name="preset" value="1w" class="btn btn-secondary">1 week</button>
+      <button type="submit" name="preset" value="until_resumed" class="btn btn-secondary">Until resumed</button>
+    </div>
+    <hr>
+    <div class="field">
+      <label for="cp-return-date">Resume chores on…</label>
+      <input type="date" id="cp-return-date" name="return_date">
+    </div>
+    <div class="field">
+      <label for="cp-label">Label</label>
+      <input type="text" id="cp-label" name="label" value="Chore pause">
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-secondary" data-dialog-close="chore-pause-dialog" autofocus>Cancel</button>
+      <button type="submit" name="preset" value="custom" class="btn btn-primary">Save custom date</button>
+    </div>
+  </form>
+</dialog>

@@ -1,0 +1,31 @@
+<section class="page-head">
+  <h1>My History (Last 14 Days)</h1>
+  <a href="/me" class="btn btn-secondary">Back to My Chores</a>
+</section>
+
+<div class="card">
+  <% if (it.rows.length === 0) { %>
+    <p class="muted">No chore history in the last 14 days.</p>
+  <% } else { %>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Chore</th>
+          <th>Due</th>
+          <th>Status</th>
+          <th>Completed</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const r of it.rows) { %>
+          <tr>
+            <td><%= r.icon %> <%= r.title %></td>
+            <td><%= r.dueHuman %></td>
+            <td><span class="badge"><%= r.status %></span></td>
+            <td><%= r.doneHuman || '—' %></td>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
+  <% } %>
+</div>

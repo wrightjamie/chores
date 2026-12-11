@@ -1,0 +1,48 @@
+<%~ include('./nav.eta') %>
+
+<section class="page-head">
+  <h1>API Tokens</h1>
+</section>
+
+<% if (it.newToken) { %>
+  <div class="alert alert-warn" role="alert">
+    <strong>Copy this token now — it will not be shown again:</strong>
+    <div><code><%= it.newToken %></code></div>
+  </div>
+<% } %>
+
+<div class="card">
+  <h2>Create Token</h2>
+  <form action="/admin/tokens" method="post" class="stack-form">
+    <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+    <div class="field"><label for="tok-name">Name</label><input type="text" id="tok-name" name="name" value="Home Assistant" required></div>
+    <div class="checkbox-grid">
+      <label class="checkbox-row"><input type="checkbox" name="scopes" value="status:read" checked><span><code>status:read</code></span></label>
+      <label class="checkbox-row"><input type="checkbox" name="scopes" value="triggers:fire" checked><span><code>triggers:fire</code></span></label>
+    </div>
+    <button type="submit" class="btn btn-primary">Generate Token</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Active Tokens</h2>
+  <table class="data-table">
+    <thead><tr><th>Name</th><th>Scopes</th><th>Created</th><th>Last Used</th><th>Actions</th></tr></thead>
+    <tbody>
+      <% for (const t of it.tokens) { %>
+        <tr>
+          <td><strong><%= t.name %></strong></td>
+          <td><code><%= t.scopes %></code></td>
+          <td><%= t.createdHuman %></td>
+          <td><%= t.lastUsedHuman %></td>
+          <td>
+            <form action="/admin/tokens/<%= t.id %>/revoke" method="post" class="inline-form">
+              <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+              <button type="submit" class="btn btn-danger btn-sm">Revoke</button>
+            </form>
+          </td>
+        </tr>
+      <% } %>
+    </tbody>
+  </table>
+</div>

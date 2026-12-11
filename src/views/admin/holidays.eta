@@ -1,0 +1,57 @@
+<%~ include('./nav.eta') %>
+
+<section class="page-head">
+  <h1>Holidays & Chore Pauses</h1>
+</section>
+
+<div class="card">
+  <h2>Schedule Holiday or Pause</h2>
+  <form action="/admin/holidays" method="post" class="stack-form">
+    <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+    <div class="form-row">
+      <div class="field">
+        <label for="h-type">Type</label>
+        <select id="h-type" name="type">
+          <option value="school_holiday">School holiday</option>
+          <option value="chore_pause">Chore pause</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="h-label">Label</label>
+        <input type="text" id="h-label" name="label" placeholder="Half term / Summer holiday" required>
+      </div>
+      <div class="field">
+        <label for="h-start">Start date</label>
+        <input type="date" id="h-start" name="start_date" value="<%= it.todayStr %>" required>
+      </div>
+      <div class="field">
+        <label for="h-end">Inclusive end date (blank = until resumed)</label>
+        <input type="date" id="h-end" name="end_date">
+      </div>
+    </div>
+    <button type="submit" class="btn btn-primary">Add Holiday / Pause</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Scheduled & Active</h2>
+  <table class="data-table">
+    <thead><tr><th>Type</th><th>Label</th><th>Start</th><th>Ends / Returns</th><th>Actions</th></tr></thead>
+    <tbody>
+      <% for (const h of it.holidays) { %>
+        <tr>
+          <td><span class="badge"><%= h.type %></span></td>
+          <td><strong><%= h.label %></strong> <%= h.isActive ? '(Active)' : '' %></td>
+          <td><%= h.startHuman %></td>
+          <td><%= h.endHuman %><%= h.returnHuman ? ` (returns ${h.returnHuman})` : '' %></td>
+          <td>
+            <form action="/admin/holidays/<%= h.id %>/delete" method="post" class="inline-form">
+              <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+              <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+            </form>
+          </td>
+        </tr>
+      <% } %>
+    </tbody>
+  </table>
+</div>

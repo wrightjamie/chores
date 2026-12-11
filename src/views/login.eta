@@ -1,0 +1,51 @@
+<section class="auth-card card">
+  <h1>Sign in</h1>
+  <% if (it.errorMsg) { %>
+    <div class="alert alert-danger" role="alert">
+      <span aria-hidden="true">❌</span> <%= it.errorMsg %>
+    </div>
+  <% } %>
+
+  <form action="/login" method="post" class="stack-form" novalidate>
+    <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+    <input type="hidden" name="next" value="<%= it.nextUrl || '' %>">
+
+    <div class="field">
+      <label for="username">Username</label>
+      <input
+        type="text"
+        id="username"
+        name="username"
+        value="<%= it.prefillUsername || '' %>"
+        autocomplete="username"
+        required
+        data-error="username-error"
+      >
+      <div id="username-error" class="error-msg">
+        <span role="img" aria-label="Error">❌</span> Please enter your username.
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="password">Password</label>
+      <input
+        type="password"
+        id="password"
+        name="password"
+        autocomplete="current-password"
+        required
+        data-error="password-error"
+      >
+      <div id="password-error" class="error-msg">
+        <span role="img" aria-label="Error">❌</span> Please enter your password.
+      </div>
+    </div>
+
+    <label class="checkbox-row">
+      <input type="checkbox" name="keep_signed_in" value="on" checked>
+      <span>Keep me signed in on this device</span>
+    </label>
+
+    <button type="submit" class="btn btn-primary btn-lg">Sign in</button>
+  </form>
+</section>

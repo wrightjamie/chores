@@ -1,0 +1,78 @@
+<%~ include('./nav.eta') %>
+
+<section class="page-head">
+  <h1>Triggers</h1>
+</section>
+
+<div class="card">
+  <h2>Create Trigger</h2>
+  <form action="/admin/triggers" method="post" class="stack-form">
+    <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+    <div class="form-row">
+      <div class="field"><label for="t-slug">Slug</label><input type="text" id="t-slug" name="slug" required placeholder="bedtime"></div>
+      <div class="field"><label for="t-name">Name</label><input type="text" id="t-name" name="name" required placeholder="Bedtime"></div>
+      <div class="field field-sm"><label for="t-icon">Icon</label><input type="text" id="t-icon" name="icon" value="🔔"></div>
+      <div class="field field-sm"><label for="t-warn">Warning (min)</label><input type="number" id="t-warn" name="warning_minutes" value="2" min="0"></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label for="t-wt">Warning Title</label><input type="text" id="t-wt" name="warning_title"></div>
+      <div class="field"><label for="t-wb">Warning Body</label><input type="text" id="t-wb" name="warning_body"></div>
+    </div>
+    <div class="form-row">
+      <div class="field">
+        <label for="t-dmode">Deadline mode</label>
+        <select id="t-dmode" name="deadline_mode">
+          <option value="immediate">Immediate</option>
+          <option value="minutes">Minutes after live</option>
+          <option value="time">Specific time</option>
+        </select>
+      </div>
+      <div class="field"><label for="t-dmin">Minutes</label><input type="number" id="t-dmin" name="deadline_minutes" value="45"></div>
+      <div class="field"><label for="t-dtime">Time</label><input type="time" id="t-dtime" name="deadline_time" value="20:00"></div>
+    </div>
+    <div class="checkbox-grid">
+      <% for (const ch of it.triggerChores) { %>
+        <label class="checkbox-row"><input type="checkbox" name="chore_ids" value="<%= ch.id %>"><span><%= ch.icon %> <%= ch.title %></span></label>
+      <% } %>
+    </div>
+    <button type="submit" class="btn btn-primary">Create Trigger</button>
+  </form>
+</div>
+
+<% for (const t of it.triggers) { %>
+  <div class="card">
+    <h3><%= t.icon %> <%= t.name %> (<code><%= t.slug %></code>)</h3>
+    <form action="/admin/triggers/<%= t.id %>" method="post" class="stack-form">
+      <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+      <div class="form-row">
+        <div class="field"><label>Name <input type="text" name="name" value="<%= t.name %>"></label></div>
+        <div class="field field-sm"><label>Icon <input type="text" name="icon" value="<%= t.icon %>"></label></div>
+        <div class="field field-sm"><label>Warn (min) <input type="number" name="warning_minutes" value="<%= t.warning_minutes %>"></label></div>
+        <div class="field"><label>Active <input type="checkbox" name="active" value="1" <%= t.active ? 'checked' : '' %>></label></div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label>Warning Title <input type="text" name="warning_title" value="<%= t.warning_title %>"></label></div>
+        <div class="field"><label>Warning Body <input type="text" name="warning_body" value="<%= t.warning_body %>"></label></div>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label>Deadline mode
+            <select name="deadline_mode">
+              <option value="immediate" <%= t.deadline.mode === 'immediate' ? 'selected' : '' %>>Immediate</option>
+              <option value="minutes" <%= t.deadline.mode === 'minutes' ? 'selected' : '' %>>Minutes</option>
+              <option value="time" <%= t.deadline.mode === 'time' ? 'selected' : '' %>>Time</option>
+            </select>
+          </label>
+        </div>
+        <div class="field"><label>Minutes <input type="number" name="deadline_minutes" value="<%= t.deadline.mode === 'minutes' ? t.deadline.value : 45 %>"></label></div>
+        <div class="field"><label>Time <input type="time" name="deadline_time" value="<%= t.deadline.mode === 'time' ? t.deadline.value : '20:00' %>"></label></div>
+      </div>
+      <div class="checkbox-grid">
+        <% for (const ch of it.triggerChores) { %>
+          <label class="checkbox-row"><input type="checkbox" name="chore_ids" value="<%= ch.id %>" <%= t.choreIds.includes(ch.id) ? 'checked' : '' %>><span><%= ch.icon %> <%= ch.title %></span></label>
+        <% } %>
+      </div>
+      <button type="submit" class="btn btn-secondary">Update Trigger</button>
+    </form>
+  </div>
+<% } %>

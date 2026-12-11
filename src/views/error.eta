@@ -1,0 +1,5 @@
+<section class="card error-card">
+  <h1><%= it.title || 'Error' %></h1>
+  <p><%= it.message %></p>
+  <p><a href="/" class="btn btn-secondary">Back to Home</a></p>
+</section>

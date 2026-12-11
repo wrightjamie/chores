@@ -1,0 +1,11 @@
+<nav aria-label="Parent administration" class="admin-nav">
+  <a href="/admin">Dashboard</a>
+  <a href="/admin/chores">Chores</a>
+  <a href="/admin/triggers">Triggers</a>
+  <a href="/admin/holidays">Holidays</a>
+  <a href="/admin/members">Members</a>
+  <a href="/admin/overrides">Overrides</a>
+  <a href="/admin/settings">Settings</a>
+  <a href="/admin/tokens">API Tokens</a>
+  <a href="/admin/history">History</a>
+</nav>

@@ -1,0 +1,44 @@
+<%~ include('./nav.eta') %>
+
+<section class="page-head">
+  <h1>Audit History</h1>
+</section>
+
+<form action="/admin/history" method="get" class="card form-row">
+  <div class="field">
+    <label for="f-type">Event type</label>
+    <select id="f-type" name="type">
+      <option value="">All</option>
+      <% for (const t of it.eventTypes) { %>
+        <option value="<%= t %>" <%= it.typeFilter === t ? 'selected' : '' %>><%= t %></option>
+      <% } %>
+    </select>
+  </div>
+  <div class="field">
+    <label for="f-member">Member</label>
+    <select id="f-member" name="member_id">
+      <option value="">All</option>
+      <% for (const m of it.members) { %>
+        <option value="<%= m.id %>" <%= it.memberFilter === m.id ? 'selected' : '' %>><%= m.display_name %></option>
+      <% } %>
+    </select>
+  </div>
+  <button type="submit" class="btn btn-secondary">Filter</button>
+</form>
+
+<div class="card">
+  <table class="data-table">
+    <thead><tr><th>Time</th><th>Actor</th><th>Type</th><th>Member</th><th>Details</th></tr></thead>
+    <tbody>
+      <% for (const e of it.events) { %>
+        <tr>
+          <td><%= e.atHuman %></td>
+          <td><%= e.actor %></td>
+          <td><code><%= e.type %></code></td>
+          <td><%= e.member_name || '—' %></td>
+          <td><code><%= e.data_json %></code></td>
+        </tr>
+      <% } %>
+    </tbody>
+  </table>
+</div>

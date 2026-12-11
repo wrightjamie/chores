@@ -1,0 +1,206 @@
+import { z } from 'zod';
+import { computeMemberLockState } from '../domain/locks.js';
+import { verifyApiToken } from '../services/auth.js';
+import {
+  approveOccurrence,
+  cancelPendingTriggerRun,
+  completeOccurrence,
+  fireTrigger,
+  undoOccurrence,
+} from '../services/occurrences.js';
+import { requireAuth, requireParent, verifyOriginHost } from './helpers.js';
+
+const subscribeSchema = z.object({
+  endpoint: z.string().url(),
+  keys: z.object({
+    p256dh: z.string().min(1),
+    auth: z.string().min(1),
+  }),
+});
+
+const fireBodySchema = z
+  .object({
+    warning_minutes: z.number().int().min(0).max(120).optional(),
+    deadline: z
+      .union([
+        z.object({ mode: z.literal('immediate') }),
+        z.object({ mode: z.literal('minutes'), value: z.number().int().min(1).max(1440) }),
+        z.object({
+          mode: z.literal('time'),
+          value: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/),
+        }),
+      ])
+      .optional(),
+  })
+  .optional();
+
+export function registerApiRoutes(app, { db, clock, config, pushService, lockSyncFn }) {
+  // VAPID public key for browser push subscription
+  app.get('/api/push/vapid-public-key', { preHandler: requireAuth }, async (_request, reply) => {
+    return reply.send({ publicKey: config.VAPID_PUBLIC_KEY || '' });
+  });
+
+  // POST /api/push/subscribe
+  app.post(
+    '/api/push/subscribe',
+    { preHandler: [requireAuth, verifyOriginHost] },
+    async (request, reply) => {
+      const parsed = subscribeSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'Invalid push subscription' });
+      }
+      pushService.saveSubscription(
+        request.member.id,
+        parsed.data,
+        request.headers['user-agent'] || null
+      );
+      return reply.send({ ok: true });
+    }
+  );
+
+  // POST /api/push/unsubscribe
+  app.post(
+    '/api/push/unsubscribe',
+    { preHandler: [requireAuth, verifyOriginHost] },
+    async (request, reply) => {
+      const endpoint = request.body?.endpoint;
+      if (typeof endpoint === 'string' && endpoint) {
+        pushService.removeSubscription(request.member.id, endpoint);
+      }
+      return reply.send({ ok: true });
+    }
+  );
+
+  // POST /api/occurrences/:id/done — used by SW notification action & progressive enhancement
+  app.post(
+    '/api/occurrences/:id/done',
+    { preHandler: [requireAuth, verifyOriginHost] },
+    async (request, reply) => {
+      const occurrenceId = Number(request.params.id);
+      const via = request.body?.via === 'notification' ? 'notification' : 'app';
+      const res = await completeOccurrence(db, clock, {
+        occurrenceId,
+        actorMember: request.member,
+        via,
+        pushService,
+        lockSyncFn,
+      });
+      if (!res.ok) {
+        return reply.code(res.statusCode).send({ error: res.error });
+      }
+      return reply.send({ ok: true, occurrence: res.occurrence });
+    }
+  );
+
+  // POST /api/occurrences/:id/undo — progressive enhancement toast undo
+  app.post(
+    '/api/occurrences/:id/undo',
+    { preHandler: [requireAuth, verifyOriginHost] },
+    async (request, reply) => {
+      const occurrenceId = Number(request.params.id);
+      const res = await undoOccurrence(db, clock, {
+        occurrenceId,
+        actorMember: request.member,
+        lockSyncFn,
+      });
+      if (!res.ok) {
+        return reply.code(res.statusCode).send({ error: res.error });
+      }
+      return reply.send({ ok: true, occurrence: res.occurrence });
+    }
+  );
+
+  // POST /api/occurrences/:id/approve — parent-only (used by SW ✅ Approve action)
+  app.post(
+    '/api/occurrences/:id/approve',
+    { preHandler: [requireParent, verifyOriginHost] },
+    async (request, reply) => {
+      const occurrenceId = Number(request.params.id);
+      const res = await approveOccurrence(db, clock, {
+        occurrenceId,
+        parentMember: request.member,
+        pushService,
+        lockSyncFn,
+      });
+      if (!res.ok) {
+        return reply.code(res.statusCode).send({ error: res.error });
+      }
+      return reply.send({ ok: true, occurrence: res.occurrence });
+    }
+  );
+
+  // ---- Home Assistant / External API v1 (Bearer token) ----
+
+  // GET /api/v1/status (token scope: status:read)
+  app.get('/api/v1/status', async (request, reply) => {
+    const token = verifyApiToken(db, clock, request.headers.authorization, 'status:read');
+    if (!token) {
+      return reply.code(401).send({ error: 'Invalid or missing API token' });
+    }
+
+    const nowIso = clock.nowIso();
+    const members = db
+      .prepare('SELECT * FROM members WHERE ha_key IS NOT NULL ORDER BY sort_order ASC, id ASC')
+      .all();
+
+    const result = members.map((m) => {
+      const occs = db.prepare('SELECT * FROM occurrences WHERE member_id = ?').all(m.id);
+      const override = db.prepare('SELECT * FROM overrides WHERE member_id = ?').get(m.id);
+      const state = computeMemberLockState({ member: m, occurrences: occs, override, nowIso });
+      return {
+        ha_key: state.ha_key,
+        locked: state.locked,
+        outstanding: state.outstanding,
+        overdue: state.overdue,
+        pending_approval: state.pending_approval,
+        next_due_at: state.next_due_at,
+      };
+    });
+
+    return reply.send({ members: result });
+  });
+
+  // POST /api/v1/triggers/:slug/fire (token scope: triggers:fire)
+  app.post('/api/v1/triggers/:slug/fire', async (request, reply) => {
+    const token = verifyApiToken(db, clock, request.headers.authorization, 'triggers:fire');
+    if (!token) {
+      return reply.code(401).send({ error: 'Invalid or missing API token' });
+    }
+
+    const parsed = fireBodySchema.safeParse(request.body || undefined);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Invalid trigger options' });
+    }
+
+    const res = await fireTrigger(db, clock, {
+      slug: request.params.slug,
+      firedBy: `api:${token.name}`,
+      warningMinutesOverride: parsed.data?.warning_minutes ?? null,
+      deadlineOverride: parsed.data?.deadline ?? null,
+      pushService,
+      lockSyncFn,
+    });
+
+    if (!res.ok) {
+      return reply.code(res.statusCode).send({ error: res.error });
+    }
+    return reply.send({ ok: true, run: res.run });
+  });
+
+  // POST /api/v1/triggers/:slug/cancel (token scope: triggers:fire)
+  app.post('/api/v1/triggers/:slug/cancel', async (request, reply) => {
+    const token = verifyApiToken(db, clock, request.headers.authorization, 'triggers:fire');
+    if (!token) {
+      return reply.code(401).send({ error: 'Invalid or missing API token' });
+    }
+
+    const res = cancelPendingTriggerRun(db, clock, {
+      slug: request.params.slug,
+      actor: `api:${token.name}`,
+    });
+    if (!res.ok) {
+      return reply.code(res.statusCode).send({ error: res.error });
+    }
+    return reply.send({ ok: true, runId: res.runId });
+  });
+}

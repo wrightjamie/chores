@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#0f172a">
+  <title><%= it.title ? `${it.title} · Chores` : 'Chores' %></title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/styles.css">
+  <% if (it.member && it.member.colour) { %>
+  <style nonce="<%= it.cspNonce %>">
+    :root { --member-accent: <%= it.member.colour %>; }
+  </style>
+  <% } %>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a href="/" class="brand">
+        <span aria-hidden="true">🏠</span>
+        <span>Chores</span>
+      </a>
+      <nav aria-label="Primary">
+        <ul class="nav-list">
+          <% if (it.member) { %>
+            <li><a href="/me">My Chores</a></li>
+            <li><a href="/me/history">History</a></li>
+            <% if (it.member.role === 'parent') { %>
+              <li><a href="/admin">Parent</a></li>
+            <% } %>
+            <li>
+              <form action="/logout" method="post" class="inline-form">
+                <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+                <button type="submit" class="btn-link">Sign out (<%= it.member.display_name %>)</button>
+              </form>
+            </li>
+          <% } else { %>
+            <li><a href="/login">Sign in</a></li>
+          <% } %>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <%~ it.body %>
+  </main>
+
+  <div id="toast-region" class="toast-region" role="status" aria-live="polite" hidden></div>
+
+  <footer class="site-footer">
+    <p>Family Chores · Europe/London</p>
+  </footer>
+</body>
+</html>

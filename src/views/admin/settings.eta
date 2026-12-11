@@ -1,0 +1,48 @@
+<%~ include('./nav.eta') %>
+
+<section class="page-head">
+  <h1>Settings</h1>
+</section>
+
+<% if (it.saved) { %>
+  <div class="alert alert-success">✅ Settings saved.</div>
+<% } %>
+
+<form action="/admin/settings" method="post" class="card stack-form">
+  <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+
+  <fieldset>
+    <legend>Quiet Hours (holds non-critical pushes)</legend>
+    <div class="form-row">
+      <div class="field"><label>Start <input type="time" name="quiet_start" value="<%= it.quietHours.start %>"></label></div>
+      <div class="field"><label>End <input type="time" name="quiet_end" value="<%= it.quietHours.end %>"></label></div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>School Hours (holds non-critical pushes for attends_school=1 unless school holiday)</legend>
+    <div class="checkbox-grid">
+      <% const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']; %>
+      <% for (let d = 1; d <= 7; d += 1) { %>
+        <label class="checkbox-row">
+          <input type="checkbox" name="school_days" value="<%= d %>" <%= (it.schoolHours.days || []).includes(d) ? 'checked' : '' %>>
+          <span><%= dayNames[d - 1] %></span>
+        </label>
+      <% } %>
+    </div>
+    <div class="form-row">
+      <div class="field"><label>Start <input type="time" name="school_start" value="<%= it.schoolHours.start %>"></label></div>
+      <div class="field"><label>End <input type="time" name="school_end" value="<%= it.schoolHours.end %>"></label></div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Weekly Rota</legend>
+    <div class="form-row">
+      <div class="field"><label>Anchor Monday (YYYY-MM-DD) <input type="date" name="rota_anchor_monday" value="<%= it.rotaAnchorMonday %>"></label></div>
+      <div class="field"><label>Rota Offset <input type="number" name="rota_offset" value="<%= it.rotaOffset %>"></label></div>
+    </div>
+  </fieldset>
+
+  <button type="submit" class="btn btn-primary">Save Settings</button>
+</form>

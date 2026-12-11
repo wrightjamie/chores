@@ -1,0 +1,86 @@
+<%~ include('./nav.eta') %>
+
+<section class="page-head">
+  <h1>Family Members</h1>
+</section>
+
+<% if (it.errorMsg) { %>
+  <div class="alert alert-danger" role="alert">❌ <%= it.errorMsg %></div>
+<% } else if (it.flashMsg) { %>
+  <div class="alert alert-success">✅ Saved (<%= it.flashMsg %>)</div>
+<% } %>
+
+<div class="card">
+  <h2>Add Member</h2>
+  <form action="/admin/members" method="post" class="stack-form">
+    <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+    <div class="form-row">
+      <div class="field"><label for="m-user">Username</label><input type="text" id="m-user" name="username" required></div>
+      <div class="field"><label for="m-name">Display name</label><input type="text" id="m-name" name="display_name" required></div>
+      <div class="field">
+        <label for="m-role">Role</label>
+        <select id="m-role" name="role">
+          <option value="child">Child</option>
+          <option value="parent">Parent</option>
+        </select>
+      </div>
+      <div class="field"><label for="m-pwd">Password (8+ child / 12+ parent)</label><input type="password" id="m-pwd" name="password" required></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label for="m-ha">HA Key (optional)</label><input type="text" id="m-ha" name="ha_key" placeholder="e.g. son"></div>
+      <div class="field field-sm"><label for="m-emoji">Emoji</label><input type="text" id="m-emoji" name="avatar_emoji" value="🙂"></div>
+      <div class="field field-sm"><label for="m-col">Colour</label><input type="color" id="m-col" name="colour" value="#3b82f6"></div>
+    </div>
+    <div class="checkbox-grid">
+      <label class="checkbox-row"><input type="checkbox" name="attends_school" value="1" checked><span>Attends school</span></label>
+      <label class="checkbox-row"><input type="checkbox" name="notify_on_completion" value="1"><span>Notify on completion (parents)</span></label>
+    </div>
+    <button type="submit" class="btn btn-primary">Add Member</button>
+  </form>
+</div>
+
+<% for (const m of it.members) { %>
+  <div class="card">
+    <h3><%= m.avatar_emoji %> <%= m.display_name %> (<code><%= m.username %></code>)</h3>
+    <form action="/admin/members/<%= m.id %>" method="post" class="stack-form">
+      <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+      <div class="form-row">
+        <div class="field"><label>Name <input type="text" name="display_name" value="<%= m.display_name %>"></label></div>
+        <div class="field">
+          <label>Role
+            <select name="role">
+              <option value="child" <%= m.role === 'child' ? 'selected' : '' %>>Child</option>
+              <option value="parent" <%= m.role === 'parent' ? 'selected' : '' %>>Parent</option>
+            </select>
+          </label>
+        </div>
+        <div class="field"><label>HA Key <input type="text" name="ha_key" value="<%= m.ha_key || '' %>"></label></div>
+        <div class="field field-sm"><label>Emoji <input type="text" name="avatar_emoji" value="<%= m.avatar_emoji %>"></label></div>
+        <div class="field field-sm"><label>Colour <input type="color" name="colour" value="<%= m.colour %>"></label></div>
+      </div>
+      <div class="checkbox-grid">
+        <label class="checkbox-row"><input type="checkbox" name="attends_school" value="1" <%= m.attends_school ? 'checked' : '' %>><span>Attends school</span></label>
+        <label class="checkbox-row"><input type="checkbox" name="notify_on_completion" value="1" <%= m.notify_on_completion ? 'checked' : '' %>><span>Notify on completion</span></label>
+      </div>
+      <button type="submit" class="btn btn-secondary btn-sm">Update Details</button>
+    </form>
+
+    <div class="toolbar member-sec-actions">
+      <form action="/admin/members/<%= m.id %>/password" method="post" class="inline-form">
+        <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+        <input type="password" name="password" placeholder="New password" aria-label="New password for <%= m.display_name %>" class="input-sm" required>
+        <button type="submit" class="btn btn-secondary btn-sm">Reset Password</button>
+      </form>
+      <form action="/admin/members/<%= m.id %>/revoke-sessions" method="post" class="inline-form">
+        <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+        <button type="submit" class="btn btn-secondary btn-sm">Sign Out All Devices</button>
+      </form>
+      <% if (m.failed_logins > 0 || m.locked_until) { %>
+        <form action="/admin/members/<%= m.id %>/unlock" method="post" class="inline-form">
+          <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+          <button type="submit" class="btn btn-danger btn-sm">Clear Lockout (<%= m.failed_logins %> fails)</button>
+        </form>
+      <% } %>
+    </div>
+  </div>
+<% } %>

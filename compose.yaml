@@ -1,0 +1,15 @@
+services:
+  chores:
+    build: .
+    container_name: chores
+    restart: unless-stopped
+    ports:
+      - '9992:3000'
+    env_file:
+      - path: .env # Dockhand injects its encrypted env vars instead
+        required: false
+    environment:
+      - TZ=Europe/London
+      - DATABASE_PATH=/data/chores.db
+    volumes:
+      - ${DATA_DIR:-./data}:/data

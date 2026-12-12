@@ -12,4 +12,4 @@ services:
       - TZ=Europe/London
       - DATABASE_PATH=/data/chores.db
     volumes:
-      - /volume1/docker/chores/data:/data
+      - /volume2/docker/chores/data:/data

@@ -11,5 +11,6 @@ services:
     environment:
       - TZ=Europe/London
       - DATABASE_PATH=/data/chores.db
+      - SESSION_SECRET=${SESSION_SECRET}
     volumes:
       - /volume2/docker/chores/data:/data

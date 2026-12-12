@@ -1,10 +1,14 @@
 import { authenticate, deleteSession } from '../services/auth.js';
 import { computeMemberLockState } from '../domain/locks.js';
 import { logEvent } from '../services/events.js';
+import { hasAnyMembers } from '../services/setup.js';
 
 export function registerPublicRoutes(app, { db, clock, config, scheduler }) {
   // GET / — Home screen: grouped children / parents tiles
   app.get('/', async (request, reply) => {
+    if (!hasAnyMembers(db)) {
+      return reply.redirect('/setup');
+    }
     const members = db
       .prepare('SELECT * FROM members ORDER BY role ASC, sort_order ASC, id ASC')
       .all();
@@ -40,6 +44,9 @@ export function registerPublicRoutes(app, { db, clock, config, scheduler }) {
 
   // GET /login
   app.get('/login', async (request, reply) => {
+    if (!hasAnyMembers(db)) {
+      return reply.redirect('/setup');
+    }
     const prefillUsername = String(request.query?.u || '').trim();
     const nextUrl = String(request.query?.next || '');
     const errorMsg = request.query?.err ? 'Invalid username or password' : null;

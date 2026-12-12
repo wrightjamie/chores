@@ -366,7 +366,38 @@
     startPolling();
   }
 
-  // 9. Accessible :user-invalid ARIA sync (Modern Web Guidance)
+  // 9. Setup Wizard: + Add another member row
+  const addMemberBtn = document.querySelector('[data-add-setup-member]');
+  const setupMembersContainer = document.getElementById('setup-extra-members');
+  if (addMemberBtn && setupMembersContainer) {
+    addMemberBtn.addEventListener('click', () => {
+      const rows = setupMembersContainer.querySelectorAll('[data-setup-member-row]');
+      const nextIdx = rows.length;
+      const template = rows[0]?.cloneNode(true);
+      if (!template) return;
+
+      const cb = template.querySelector('input[name="extra_enabled"]');
+      if (cb) {
+        cb.value = String(nextIdx);
+        cb.checked = true;
+      }
+      const labelSpan = template.querySelector('.checkbox-row span');
+      if (labelSpan) labelSpan.textContent = 'Include new member';
+
+      template.querySelectorAll('input').forEach((input) => {
+        if (input.name === 'extra_enabled') return;
+        if (input.name === 'extra_emoji') input.value = '🙂';
+        else if (input.name === 'extra_colour') input.value = '#3b82f6';
+        else input.value = '';
+      });
+      const roleSelect = template.querySelector('select[name="extra_role"]');
+      if (roleSelect) roleSelect.value = 'child';
+
+      setupMembersContainer.appendChild(template);
+    });
+  }
+
+  // 10. Accessible :user-invalid ARIA sync (Modern Web Guidance)
   const syncAria = (el) => {
     if (!el.matches?.('input, select, textarea')) return;
     const invalid = el.matches(':user-invalid');

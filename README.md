@@ -63,16 +63,18 @@ npm run dev
      - Source: `HTTPS`, Hostname `chores.example.com`, Port `443`
      - Destination: `HTTP`, Hostname `localhost` (or your `<nas-ip>`), Port `9992`
    - Assign your Let's Encrypt certificate to `chores.example.com`.
-5. **Create first parent user** (or run the starter seed):
+5. **Create your first user & starter chores**:
+   - **Browser setup wizard (recommended):** On a fresh database with no users, visiting `/` automatically redirects to `/setup`, where you can create your first parent account, optionally add family members, and choose which starter chores & Dinner trigger to install. Once the first user exists, `/setup` is permanently disabled.
+   - **Or via CLI:**
+
+     ```bash
+     docker exec -it -u node chores node scripts/create-user.js --role parent --username dad
+     ```
+
+   Or seed the starter family, bins, daily chores, and `Dinner` trigger via CLI (defaults to password `pass` unless `SEED_DEFAULT_PASSWORD` is set — change starter passwords in `/admin/members` before exposing publicly):
 
    ```bash
-   docker exec -it chores node scripts/create-user.js --role parent --username dad
-   ```
-
-   Or seed the starter family, bins, daily chores, and `Dinner` trigger (defaults to password `pass` unless `SEED_DEFAULT_PASSWORD` is set — change starter passwords in `/admin/members` before exposing publicly):
-
-   ```bash
-   docker exec -it chores node scripts/seed.js
+   docker exec -it -u node chores node scripts/seed.js
    ```
 
 ## Home Assistant Integration

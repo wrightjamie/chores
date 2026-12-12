@@ -18,6 +18,7 @@ import { registerAdminRoutes } from './routes/admin/index.js';
 import { registerApiRoutes } from './routes/api.js';
 import { registerMeRoutes } from './routes/me.js';
 import { registerPublicRoutes } from './routes/public.js';
+import { registerSetupRoutes } from './routes/setup.js';
 import { getSession } from './services/auth.js';
 import { recomputeAndSyncLocks } from './services/homeassistant.js';
 import { createPushService } from './services/push.js';
@@ -196,6 +197,7 @@ export async function buildApp({
   });
 
   // Register routes
+  registerSetupRoutes(app, { db: database, clock, config, scheduler });
   registerPublicRoutes(app, { db: database, clock, config, scheduler });
   registerMeRoutes(app, { db: database, clock, pushService: push, lockSyncFn });
   registerAdminRoutes(app, { db: database, clock, pushService: push, lockSyncFn, scheduler });

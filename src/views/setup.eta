@@ -1,0 +1,118 @@
+<section class="page-head">
+  <div>
+    <h1>Welcome to Chores — First-Time Setup</h1>
+    <p class="muted">Create your first parent account, choose starter family members, and pick which starter chores to add.</p>
+  </div>
+</section>
+
+<% if (it.errorMsg) { %>
+  <div class="alert alert-danger" role="alert">
+    <span>❌ <%= it.errorMsg %></span>
+  </div>
+<% } %>
+
+<form action="/setup" method="post" class="stack-form">
+  <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+
+  <section class="card" aria-labelledby="setup-parent-heading">
+    <h2 id="setup-parent-heading">1. Your Parent Account</h2>
+    <div class="form-row">
+      <div class="field">
+        <label for="parent_username">Username</label>
+        <input type="text" id="parent_username" name="parent_username" value="<%= it.primaryParent.username %>" autocomplete="username" required>
+      </div>
+      <div class="field">
+        <label for="parent_display_name">Display name</label>
+        <input type="text" id="parent_display_name" name="parent_display_name" value="<%= it.primaryParent.display_name %>" required>
+      </div>
+      <div class="field field-sm">
+        <label for="parent_emoji">Emoji</label>
+        <input type="text" id="parent_emoji" name="parent_emoji" value="<%= it.primaryParent.avatar_emoji %>">
+      </div>
+      <div class="field field-sm">
+        <label for="parent_colour">Colour</label>
+        <input type="color" id="parent_colour" name="parent_colour" value="<%= it.primaryParent.colour %>">
+      </div>
+    </div>
+    <div class="field">
+      <label for="parent_password">Password (minimum 12 characters)</label>
+      <input type="password" id="parent_password" name="parent_password" minlength="12" autocomplete="new-password" required>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="setup-family-heading">
+    <div class="toolbar">
+      <div>
+        <h2 id="setup-family-heading">2. Family Members (Optional)</h2>
+        <p class="muted small">Uncheck anyone you don’t want to add yet. Passwords require 8+ chars for children, 12+ for parents.</p>
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm" data-add-setup-member>+ Add another member</button>
+    </div>
+
+    <div id="setup-extra-members" class="stack-form">
+      <% it.extraRows.forEach((m, idx) => { %>
+        <div class="card" data-setup-member-row>
+          <div class="toolbar">
+            <label class="checkbox-row">
+              <input type="checkbox" name="extra_enabled" value="<%= idx %>"<% if (m.enabled) { %> checked<% } %>>
+              <span>Include <strong><%= m.display_name || 'Member' %></strong></span>
+            </label>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label>Username <input type="text" name="extra_username" value="<%= m.username %>"></label>
+            </div>
+            <div class="field">
+              <label>Display name <input type="text" name="extra_display_name" value="<%= m.display_name %>"></label>
+            </div>
+            <div class="field">
+              <label>Role
+                <select name="extra_role">
+                  <option value="child"<% if (m.role === 'child') { %> selected<% } %>>Child</option>
+                  <option value="parent"<% if (m.role === 'parent') { %> selected<% } %>>Parent</option>
+                </select>
+              </label>
+            </div>
+            <div class="field">
+              <label>Password <input type="password" name="extra_password" autocomplete="new-password" placeholder="8+ child / 12+ parent"></label>
+            </div>
+            <div class="field">
+              <label>HA Key (optional) <input type="text" name="extra_ha_key" value="<%= m.ha_key || '' %>" placeholder="e.g. son"></label>
+            </div>
+            <div class="field field-sm">
+              <label>Emoji <input type="text" name="extra_emoji" value="<%= m.emoji || '🙂' %>"></label>
+            </div>
+            <div class="field field-sm">
+              <label>Colour <input type="color" name="extra_colour" value="<%= m.colour || '#3b82f6' %>"></label>
+            </div>
+          </div>
+        </div>
+      <% }); %>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="setup-chores-heading">
+    <h2 id="setup-chores-heading">3. Starter Chores &amp; Triggers</h2>
+    <p class="muted small">Child-assigned starter chores are created automatically when at least one child is included above.</p>
+    <div class="stack-form">
+      <label class="checkbox-row">
+        <input type="checkbox" name="seed_daily" value="1"<% if (it.starterSets.includeDaily) { %> checked<% } %>>
+        <span>☀️ <strong>Daily morning chores</strong> — Empty &amp; fill the dishwasher, Take out the recycling (Mon–Fri, 06:00–07:00)</span>
+      </label>
+      <label class="checkbox-row">
+        <input type="checkbox" name="seed_household_bins" value="1"<% if (it.starterSets.includeHouseholdBins) { %> checked<% } %>>
+        <span>🗑️ <strong>Household bins</strong> — 7 weekly/fortnightly alternating bins (Mon–Thu 19:00)</span>
+      </label>
+      <label class="checkbox-row">
+        <input type="checkbox" name="seed_bedroom_bins" value="1"<% if (it.starterSets.includeBedroomBins) { %> checked<% } %>>
+        <span>🛏️ <strong>Own bedroom bins</strong> — Weekly bedroom bin chore per child</span>
+      </label>
+      <label class="checkbox-row">
+        <input type="checkbox" name="seed_dinner_trigger" value="1"<% if (it.starterSets.includeDinnerTrigger) { %> checked<% } %>>
+        <span>🍽️ <strong>Dinner trigger</strong> — 2-minute warning + Fill the dishwasher &amp; Clean the table</span>
+      </label>
+    </div>
+  </section>
+
+  <button type="submit" class="btn btn-primary btn-lg">Finish Setup &amp; Sign In</button>
+</form>

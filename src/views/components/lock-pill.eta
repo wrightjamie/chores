@@ -1,0 +1,3 @@
+<span class="lock-pill <%= it.locked ? 'is-locked' : 'is-unlocked' %>"<%= it.pillAttr ? ` ${it.pillAttr}` : '' %>>
+  <%= it.locked ? (it.lockedText || '🔒 Locked') : (it.unlockedText || '🔓 Unlocked') %>
+</span>

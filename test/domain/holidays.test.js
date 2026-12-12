@@ -4,6 +4,7 @@ import {
   shouldPauseChoreOnDate,
   computeHolidayEndDateFromReturnDate,
   computeReturnDateFromEndDate,
+  computeEndDateUntilNextMonday,
 } from '../../src/domain/holidays.js';
 
 describe('holidays & school hours domain', () => {
@@ -106,5 +107,16 @@ describe('holidays & school hours domain', () => {
     expect(computeHolidayEndDateFromReturnDate('2026-12-21')).toBe('2026-12-20');
     expect(computeReturnDateFromEndDate('2026-12-20')).toBe('2026-12-21');
     expect(computeReturnDateFromEndDate(null)).toBeNull();
+  });
+
+  it('computes inclusive end_date until next Monday across weekdays and Sunday', () => {
+    // Mon 2026-12-14 -> Sun 2026-12-20
+    expect(computeEndDateUntilNextMonday('2026-12-14T10:00:00')).toBe('2026-12-20');
+    // Wed 2026-12-16 -> Sun 2026-12-20
+    expect(computeEndDateUntilNextMonday('2026-12-16T10:00:00')).toBe('2026-12-20');
+    // Fri 2026-12-18 -> Sun 2026-12-20
+    expect(computeEndDateUntilNextMonday('2026-12-18T10:00:00')).toBe('2026-12-20');
+    // Sun 2026-12-20 -> Sun 2026-12-20
+    expect(computeEndDateUntilNextMonday('2026-12-20T10:00:00')).toBe('2026-12-20');
   });
 });

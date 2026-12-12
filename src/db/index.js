@@ -20,7 +20,19 @@ export function openDatabase(dbPath, { tz = 'Europe/London', now = null } = {}) 
     fs.mkdirSync(dir, { recursive: true });
   }
 
-  const db = new Database(dbPath);
+  let db;
+  try {
+    db = new Database(dbPath);
+  } catch (err) {
+    if (err?.code === 'SQLITE_CANTOPEN') {
+      const uid = typeof process.getuid === 'function' ? process.getuid() : 'n/a';
+      const gid = typeof process.getgid === 'function' ? process.getgid() : 'n/a';
+      console.error(
+        `SQLite unable to open database at "${path.resolve(dbPath)}" (uid=${uid}, gid=${gid}): ${err.message}`
+      );
+    }
+    throw err;
+  }
   db.pragma('foreign_keys = ON');
   if (!isMemory) {
     db.pragma('journal_mode = WAL');

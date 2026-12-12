@@ -1,4 +1,4 @@
-<%~ include('./nav.eta') %>
+<%~ include('./nav.eta', it) %>
 
 <% const c = it.chore; %>
 <% const action = c ? `/admin/chores/${c.id}` : '/admin/chores'; %>

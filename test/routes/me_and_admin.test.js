@@ -44,6 +44,17 @@ describe('/me, /admin, and /healthz routes', () => {
     expect(doneRes.statusCode).toBe(302);
     expect(doneRes.headers.location).toContain(`undo=${occ.id}`);
 
+    // /me renders Recently completed with "Not done" button and <progress class="ds-ring">
+    const meAfterDone = await ctx.app.inject({
+      method: 'GET',
+      url: '/me',
+      headers: { cookie: sonCookie2 },
+    });
+    expect(meAfterDone.statusCode).toBe(200);
+    expect(meAfterDone.body).toContain('Recently completed');
+    expect(meAfterDone.body).toContain('Not done');
+    expect(meAfterDone.body).toContain('ds-ring-visual');
+
     const undoRes = await ctx.app.inject({
       method: 'POST',
       url: `/me/occurrences/${occ.id}/undo`,
@@ -64,6 +75,11 @@ describe('/me, /admin, and /healthz routes', () => {
     } = await ctx.getCsrf(dadCookie, '/admin');
     expect(adminRes.statusCode).toBe(200);
     expect(adminRes.body).toContain('Parent Dashboard');
+    expect(adminRes.body).toContain('class="ds-tabs"');
+    expect(adminRes.body).toContain('aria-current="page"');
+    expect(adminRes.body).not.toContain('&quot;page&quot;');
+    expect(adminRes.body).toContain('id="admin-settings-menu"');
+    expect(adminRes.body).toContain('Until next Monday');
 
     const shRes = await ctx.app.inject({
       method: 'POST',
@@ -81,6 +97,22 @@ describe('/me, /admin, and /healthz routes', () => {
 
     const holiday = ctx.db.prepare("SELECT * FROM holidays WHERE label = 'Christmas break'").get();
     expect(holiday.end_date).toBe('2026-12-20');
+
+    // Quick pause until next Monday
+    const pauseMonRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/admin/holidays/quick',
+      headers: { cookie: dadCookie2 },
+      payload: {
+        _csrf: dadCsrf,
+        type: 'chore_pause',
+        preset: 'until_next_monday',
+        label: 'Monday pause',
+      },
+    });
+    expect(pauseMonRes.statusCode).toBe(302);
+    const monPause = ctx.db.prepare("SELECT * FROM holidays WHERE label = 'Monday pause'").get();
+    expect(monPause.end_date).toBe('2026-12-20');
 
     const choresPage = await ctx.app.inject({
       method: 'GET',

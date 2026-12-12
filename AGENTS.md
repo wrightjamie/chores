@@ -14,6 +14,16 @@
 - **Services (`src/services/`):** Auth (`argon2id`, sessions, lockout, API tokens), occurrences, scheduler (60s loop), notifications (Web Push + quiet/school hours), Home Assistant webhook + reconciliation, nightly `VACUUM INTO` backups.
 - **Frontend (`src/views/`, `public/`):** Server-rendered HTML with progressive enhancement, native `<dialog>`, container queries, CSS `:has()`, `light-dark()` + `prefers-color-scheme`, and Web Push PWA (`manifest.webmanifest`, `sw.js`).
 
+## Design System
+
+- **CSS Layers (`public/styles.css`):** `@layer tokens, base, layout, components, utilities;`. Always use semantic tokens (`--bg`, `--surface`, `--border`, `--text`, `--muted`, `--brand`, `--danger`, `--success`, `--warn`) and existing `.ds-*` / `.btn` / `.card` classes instead of ad-hoc styles.
+- **Reusable Eta Partials (`src/views/components/`):**
+  - `chore-row.eta` (`overdue`, `default`, `pending`, `done`)
+  - `progress-ring.eta` (native `<progress class="ds-ring">` with `conic-gradient()` + `@property --value`)
+  - `lock-pill.eta`
+  - `alert.eta`
+  - `quick-pause-card.eta`
+
 ## Commands
 
 - `npm test` — run Vitest unit & route tests

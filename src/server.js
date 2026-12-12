@@ -147,6 +147,7 @@ export async function buildApp({
     reply.locals = {
       member: request.member,
       cspNonce: nonce,
+      currentPath: request.url.split('?')[0],
       publicUrl: config.PUBLIC_URL,
       vapidPublicKey: config.VAPID_PUBLIC_KEY || '',
       csrfToken: '',

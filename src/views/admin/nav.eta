@@ -1,11 +1,40 @@
-<nav aria-label="Parent administration" class="admin-nav">
-  <a href="/admin">Dashboard</a>
-  <a href="/admin/chores">Chores</a>
-  <a href="/admin/triggers">Triggers</a>
-  <a href="/admin/holidays">Holidays</a>
-  <a href="/admin/members">Members</a>
-  <a href="/admin/overrides">Overrides</a>
-  <a href="/admin/settings">Settings</a>
-  <a href="/admin/tokens">API Tokens</a>
-  <a href="/admin/history">History</a>
-</nav>
+<% const path = it.currentPath || ''; %>
+<% const settingsPaths = ['/admin/chores', '/admin/triggers', '/admin/members', '/admin/settings', '/admin/tokens']; %>
+<% const isSettingsActive = settingsPaths.some((p) => path.startsWith(p)); %>
+
+<div class="ds-tabs-bar">
+  <nav aria-label="Parent sections">
+    <ul class="ds-tabs">
+      <li><a href="/admin" class="ds-tab"<% if (path === '/admin') { %> aria-current="page"<% } %>>Dashboard</a></li>
+      <li><a href="/admin/holidays" class="ds-tab"<% if (path.startsWith('/admin/holidays')) { %> aria-current="page"<% } %>>Holidays</a></li>
+      <li><a href="/admin/overrides" class="ds-tab"<% if (path.startsWith('/admin/overrides')) { %> aria-current="page"<% } %>>Overrides</a></li>
+      <li><a href="/admin/history" class="ds-tab"<% if (path.startsWith('/admin/history')) { %> aria-current="page"<% } %>>History</a></li>
+    </ul>
+  </nav>
+
+  <div class="ds-cog-wrap">
+    <button
+      type="button"
+      id="admin-settings-btn"
+      class="ds-cog-btn <%= isSettingsActive ? 'is-active' : '' %>"
+      popovertarget="admin-settings-menu"
+      popovertargetaction="toggle"
+      aria-controls="admin-settings-menu"
+      aria-expanded="false"
+    >
+      <svg class="ds-cog-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="3" />
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+      </svg>
+      <span>Settings</span>
+    </button>
+
+    <ul id="admin-settings-menu" class="ds-popover-menu" popover="auto" aria-label="Settings">
+      <li><a href="/admin/chores"<% if (path.startsWith('/admin/chores')) { %> aria-current="page"<% } %>>Chores</a></li>
+      <li><a href="/admin/triggers"<% if (path.startsWith('/admin/triggers')) { %> aria-current="page"<% } %>>Triggers</a></li>
+      <li><a href="/admin/members"<% if (path.startsWith('/admin/members')) { %> aria-current="page"<% } %>>Members</a></li>
+      <li><a href="/admin/settings"<% if (path.startsWith('/admin/settings')) { %> aria-current="page"<% } %>>General Settings</a></li>
+      <li><a href="/admin/tokens"<% if (path.startsWith('/admin/tokens')) { %> aria-current="page"<% } %>>API Tokens</a></li>
+    </ul>
+  </div>
+</div>

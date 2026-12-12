@@ -1,5 +1,6 @@
 import { getSetting } from '../../db/index.js';
 import {
+  computeEndDateUntilNextMonday,
   computeHolidayEndDateFromReturnDate,
   computeReturnDateFromEndDate,
 } from '../../domain/holidays.js';
@@ -84,7 +85,9 @@ function buildAdminDashboardData(db, clock) {
       secondsRemaining: Math.max(0, Math.round((Date.parse(r.live_at) - clock.nowMillis()) / 1000)),
     }));
 
-  const { activeSchool, activePause } = getActiveHolidaysSummary(db, clock);
+  const { todayStr, activeSchool, activePause } = getActiveHolidaysSummary(db, clock);
+  const oneWeekEndStr = nowDt.plus({ days: 6 }).toISODate();
+  const nextMondayEndStr = computeEndDateUntilNextMonday(nowDt, clock.tz);
   const schoolReturnHuman = activeSchool?.end_date
     ? formatDateHuman(computeReturnDateFromEndDate(activeSchool.end_date), clock.tz)
     : null;
@@ -99,6 +102,9 @@ function buildAdminDashboardData(db, clock) {
     qcQueue,
     triggers,
     activeRuns,
+    todayStr,
+    oneWeekEndStr,
+    nextMondayEndStr,
     activeSchool,
     schoolReturnHuman,
     activePause,
@@ -299,6 +305,8 @@ export function registerAdminDashboardRoutes(
         endDate = startDate;
       } else if (preset === '1w') {
         endDate = todayDt.plus({ days: 6 }).toISODate();
+      } else if (preset === 'until_next_monday') {
+        endDate = computeEndDateUntilNextMonday(todayDt, clock.tz);
       } else if (preset === 'until_resumed' && type === 'chore_pause') {
         endDate = null;
       } else if (preset === 'custom' && request.body?.return_date) {

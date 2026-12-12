@@ -2,7 +2,10 @@
 <% const total = s.totalForRing || 0; %>
 <% const remaining = s.outstandingCount || 0; %>
 <% const pctDone = total > 0 ? Math.round(((total - remaining) / total) * 100) : 100; %>
-<% const ringClass = s.overdue.length > 0 ? 'ring-overdue' : (remaining === 0 ? 'ring-clear' : 'ring-active'); %>
+
+<style nonce="<%= it.cspNonce %>">
+  .ds-ring-wrap { --value: <%= pctDone %>; }
+</style>
 
 <section class="me-hero card" data-me-page data-outstanding="<%= remaining %>">
   <div class="me-hero-top">
@@ -11,30 +14,21 @@
       <div>
         <h1><%= it.member.display_name %>’s Chores</h1>
         <% if (it.member.ha_key) { %>
-          <p class="lock-pill <%= s.lockInfo.locked ? 'is-locked' : 'is-unlocked' %>" data-lock-pill>
-            <%= s.lockInfo.locked ? '🔒 Devices locked' : '🔓 Devices unlocked' %>
-          </p>
+          <%~ include('./components/lock-pill.eta', {
+            locked: s.lockInfo.locked,
+            lockedText: '🔒 Devices locked',
+            unlockedText: '🔓 Devices unlocked',
+            pillAttr: 'data-lock-pill'
+          }) %>
         <% } %>
       </div>
     </div>
 
-    <div class="ring-wrap <%= ringClass %>" aria-label="<%= remaining %> of <%= total %> outstanding">
-      <svg viewBox="0 0 100 100" class="progress-ring" aria-hidden="true">
-        <circle class="ring-bg" cx="50" cy="50" r="42" />
-        <circle
-          class="ring-fg"
-          cx="50"
-          cy="50"
-          r="42"
-          stroke-dasharray="263.89"
-          stroke-dashoffset="<%= (263.89 * (1 - pctDone / 100)).toFixed(2) %>"
-        />
-      </svg>
-      <div class="ring-text">
-        <strong data-ring-remaining><%= remaining %></strong>
-        <span>of <span data-ring-total><%= total %></span> left</span>
-      </div>
-    </div>
+    <%~ include('./components/progress-ring.eta', {
+      remaining,
+      total,
+      hasOverdue: s.overdue.length > 0
+    }) %>
   </div>
 
   <% if (it.vapidPublicKey) { %>
@@ -51,7 +45,7 @@
       <span>✅ Marked done!</span>
       <form action="/me/occurrences/<%= it.undoId %>/undo" method="post" class="inline-form">
         <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-        <button type="submit" class="btn btn-secondary btn-sm">Undo</button>
+        <button type="submit" class="btn btn-secondary btn-sm">Not done</button>
       </form>
     </div>
   <% } else if (it.flashMsg === 'sent_for_check') { %>
@@ -64,22 +58,7 @@
   <h2 id="overdue-heading" class="heading-danger">Overdue (<%= s.overdue.length %>)</h2>
   <ul class="chore-list">
     <% for (const occ of s.overdue) { %>
-      <li class="chore-row is-overdue" data-occ-id="<%= occ.id %>">
-        <div class="chore-main">
-          <span class="chore-icon" aria-hidden="true"><%= occ.icon %></span>
-          <div>
-            <div class="chore-title"><%= occ.title %></div>
-            <div class="chore-meta">Was due <%= occ.dueHuman %><%= occ.requires_approval ? ' · 👀 Parent check' : '' %></div>
-            <% if (occ.rejection_reason) { %>
-              <div class="rejection-banner">🔄 Needs another look: <%= occ.rejection_reason %></div>
-            <% } %>
-          </div>
-        </div>
-        <form action="/me/occurrences/<%= occ.id %>/done" method="post" data-done-form>
-          <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-          <button type="submit" class="btn btn-danger btn-tick">Done</button>
-        </form>
-      </li>
+      <%~ include('./components/chore-row.eta', { occ, variant: 'overdue', csrfToken: it.csrfToken }) %>
     <% } %>
   </ul>
 </section>
@@ -92,22 +71,7 @@
   <% } else { %>
     <ul class="chore-list">
       <% for (const occ of s.dueToday) { %>
-        <li class="chore-row" data-occ-id="<%= occ.id %>">
-          <div class="chore-main">
-            <span class="chore-icon" aria-hidden="true"><%= occ.icon %></span>
-            <div>
-              <div class="chore-title"><%= occ.title %></div>
-              <div class="chore-meta">Due <%= occ.dueHuman %><%= occ.requires_approval ? ' · 👀 Parent check' : '' %></div>
-              <% if (occ.rejection_reason) { %>
-                <div class="rejection-banner">🔄 Needs another look: <%= occ.rejection_reason %></div>
-              <% } %>
-            </div>
-          </div>
-          <form action="/me/occurrences/<%= occ.id %>/done" method="post" data-done-form>
-            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-            <button type="submit" class="btn btn-primary btn-tick">Done</button>
-          </form>
-        </li>
+        <%~ include('./components/chore-row.eta', { occ, variant: 'default', csrfToken: it.csrfToken }) %>
       <% } %>
     </ul>
   <% } %>
@@ -118,16 +82,7 @@
   <h2 id="waiting-heading">Waiting for parent check 👀 (<%= s.waitingCheck.length %>)</h2>
   <ul class="chore-list">
     <% for (const occ of s.waitingCheck) { %>
-      <li class="chore-row is-pending">
-        <div class="chore-main">
-          <span class="chore-icon" aria-hidden="true"><%= occ.icon %></span>
-          <div>
-            <div class="chore-title"><%= occ.title %></div>
-            <div class="chore-meta">Submitted · Due <%= occ.dueHuman %></div>
-          </div>
-        </div>
-        <span class="badge badge-warn">Waiting 👀</span>
-      </li>
+      <%~ include('./components/chore-row.eta', { occ, variant: 'pending', csrfToken: it.csrfToken }) %>
     <% } %>
   </ul>
 </section>
@@ -141,49 +96,18 @@
     </summary>
     <ul class="chore-list">
       <% for (const occ of s.thisWeek) { %>
-        <li class="chore-row" data-occ-id="<%= occ.id %>">
-          <div class="chore-main">
-            <span class="chore-icon" aria-hidden="true"><%= occ.icon %></span>
-            <div>
-              <div class="chore-title"><%= occ.title %></div>
-              <div class="chore-meta">Due <%= occ.dueHuman %><%= occ.requires_approval ? ' · 👀 Parent check' : '' %></div>
-              <% if (occ.rejection_reason) { %>
-                <div class="rejection-banner">🔄 Needs another look: <%= occ.rejection_reason %></div>
-              <% } %>
-            </div>
-          </div>
-          <form action="/me/occurrences/<%= occ.id %>/done" method="post" data-done-form>
-            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-            <button type="submit" class="btn btn-secondary btn-tick">Done</button>
-          </form>
-        </li>
+        <%~ include('./components/chore-row.eta', { occ, variant: 'default', btnStyle: 'btn-secondary', csrfToken: it.csrfToken }) %>
       <% } %>
     </ul>
   </details>
 </section>
 <% } %>
 
-<% if (s.doneToday.length > 0) { %>
-<section class="chore-section" aria-labelledby="done-heading">
-  <h2 id="done-heading">Done today (<%= s.doneToday.length %>)</h2>
-  <ul class="chore-list">
+<section class="chore-section" id="recently-completed-section" aria-labelledby="recent-heading" <%= s.doneToday.length === 0 ? 'hidden' : '' %>>
+  <h2 id="recent-heading">Recently completed (<span data-recent-count><%= s.doneToday.length %></span>)</h2>
+  <ul class="chore-list" id="recently-completed-list">
     <% for (const occ of s.doneToday) { %>
-      <li class="chore-row is-done">
-        <div class="chore-main">
-          <span class="chore-icon" aria-hidden="true">✅</span>
-          <div>
-            <div class="chore-title"><%= occ.title %></div>
-            <div class="chore-meta">Completed <%= occ.doneHuman %></div>
-          </div>
-        </div>
-        <% if (occ.canUndo) { %>
-          <form action="/me/occurrences/<%= occ.id %>/undo" method="post">
-            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-            <button type="submit" class="btn btn-secondary btn-sm">Undo</button>
-          </form>
-        <% } %>
-      </li>
+      <%~ include('./components/chore-row.eta', { occ, variant: 'done', csrfToken: it.csrfToken }) %>
     <% } %>
   </ul>
 </section>
-<% } %>

@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import crypto from 'node:crypto';
 import { loadConfig } from '../src/config.js';
 import { systemClock } from '../src/clock.js';
 import { openDatabase, setSetting } from '../src/db/index.js';
@@ -81,10 +80,7 @@ export async function seedDatabase(db, clock = systemClock, { defaultPassword = 
       memberIds[m.username] = existing.id;
       continue;
     }
-    const pwd =
-      defaultPassword ||
-      process.env.SEED_DEFAULT_PASSWORD ||
-      `${crypto.randomBytes(9).toString('base64url')}!1`;
+    const pwd = defaultPassword || process.env.SEED_DEFAULT_PASSWORD || 'pass';
     generatedPasswords[m.username] = pwd;
     const hash = await hashPassword(pwd);
     const info = db
@@ -273,7 +269,7 @@ if (isDirect) {
     const res = await seedDatabase(db, systemClock);
     console.log('Seed complete. Members:', res.memberIds);
     if (Object.keys(res.generatedPasswords).length > 0) {
-      console.log('Generated starter passwords (save these or reset in /admin/members):');
+      console.log('Starter passwords (change these in /admin/members before public deployment):');
       for (const [user, pwd] of Object.entries(res.generatedPasswords)) {
         console.log(`  ${user}: ${pwd}`);
       }

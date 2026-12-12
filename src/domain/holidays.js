@@ -172,3 +172,15 @@ export function computeReturnDateFromEndDate(endDateStr) {
   if (!dt.isValid) return null;
   return dt.plus({ days: 1 }).toISODate();
 }
+
+/**
+ * Compute inclusive end_date (upcoming Sunday) so the pause/holiday runs until next Monday.
+ * Mon (1) -> +6 days (Sun), Tue (2) -> +5 days, ..., Sun (7) -> +0 days (today).
+ * @param {import('luxon').DateTime | string} inputDt
+ * @param {string} [tz]
+ */
+export function computeEndDateUntilNextMonday(inputDt, tz = DEFAULT_TZ) {
+  const dt = toZoneDateTime(inputDt, tz).startOf('day');
+  const daysToNextMonday = 8 - dt.weekday;
+  return dt.plus({ days: daysToNextMonday - 1 }).toISODate();
+}

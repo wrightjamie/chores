@@ -10,9 +10,10 @@
   <link rel="icon" href="/icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="/styles.css">
-  <% if (it.member && it.member.colour) { %>
+  <% if ((it.member && it.member.colour) || it.pageStyle) { %>
   <style nonce="<%= it.cspNonce %>">
-    :root { --member-accent: <%= it.member.colour %>; }
+    <% if (it.member && it.member.colour) { %>:root { --member-accent: <%= it.member.colour %>; }<% } %>
+    <%~ it.pageStyle || '' %>
   </style>
   <% } %>
   <script src="/app.js" defer></script>
@@ -26,11 +27,12 @@
       </a>
       <nav aria-label="Primary">
         <ul class="nav-list">
+          <% const path = it.currentPath || ''; %>
           <% if (it.member) { %>
-            <li><a href="/me">My Chores</a></li>
-            <li><a href="/me/history">History</a></li>
+            <li><a href="/me" class="nav-link"<% if (path === '/me') { %> aria-current="page"<% } %>>My Chores</a></li>
+            <li><a href="/me/history" class="nav-link"<% if (path === '/me/history') { %> aria-current="page"<% } %>>History</a></li>
             <% if (it.member.role === 'parent') { %>
-              <li><a href="/admin">Parent</a></li>
+              <li><a href="/admin" class="nav-link"<% if (path.startsWith('/admin')) { %> aria-current="page"<% } %>>Parent</a></li>
             <% } %>
             <li>
               <form action="/logout" method="post" class="inline-form">
@@ -39,7 +41,7 @@
               </form>
             </li>
           <% } else { %>
-            <li><a href="/login">Sign in</a></li>
+            <li><a href="/login" class="nav-link"<% if (path === '/login') { %> aria-current="page"<% } %>>Sign in</a></li>
           <% } %>
         </ul>
       </nav>

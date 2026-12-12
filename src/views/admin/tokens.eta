@@ -1,4 +1,4 @@
-<%~ include('./nav.eta') %>
+<%~ include('./nav.eta', it) %>
 
 <section class="page-head">
   <h1>API Tokens</h1>

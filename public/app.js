@@ -41,7 +41,29 @@
     }
   }
 
-  // 3. Dynamic Chore Form Fieldsets
+  // 3. Settings Cog Popover Menu (aria-expanded sync + anchor-positioning fallback)
+  const settingsMenu = document.getElementById('admin-settings-menu');
+  const settingsBtn = document.getElementById('admin-settings-btn');
+  if (settingsMenu && settingsBtn) {
+    settingsMenu.addEventListener('toggle', (e) => {
+      const isOpen = e.newState === 'open';
+      settingsBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+
+      if (isOpen && !CSS.supports('position-area', 'block-end')) {
+        const btnRect = settingsBtn.getBoundingClientRect();
+        const menuRect = settingsMenu.getBoundingClientRect();
+        const top = Math.min(window.innerHeight - menuRect.height - 8, btnRect.bottom + 6);
+        const left = Math.max(
+          8,
+          Math.min(btnRect.right - menuRect.width, window.innerWidth - menuRect.width - 8)
+        );
+        settingsMenu.style.top = `${top}px`;
+        settingsMenu.style.left = `${left}px`;
+      }
+    });
+  }
+
+  // 4. Dynamic Chore Form Fieldsets
   const choreForm = document.querySelector('[data-chore-form]');
   if (choreForm) {
     const assignSelect = choreForm.querySelector('[data-toggle-source="assignment"]');
@@ -67,8 +89,22 @@
     syncChoreForm();
   }
 
-  // 4. App Badge & Live 20s Polling when visible
+  // 5. Progress Ring (<progress class="ds-ring"> + conic-gradient) & App Badge
   const meHero = document.querySelector('[data-me-page]');
+  const ringEl = document.querySelector('[data-progress-ring]');
+  const ringWrap = document.querySelector('[data-ring-wrap]');
+  const remEl = document.querySelector('[data-ring-remaining]');
+  const totalEl = document.querySelector('[data-ring-total]');
+
+  if (ringEl && ringWrap) {
+    const syncRingValue = () => {
+      ringWrap.style.setProperty('--value', ringEl.getAttribute('value') || '0');
+    };
+    syncRingValue();
+    const observer = new MutationObserver(syncRingValue);
+    observer.observe(ringEl, { attributes: true, attributeFilter: ['value'] });
+  }
+
   const updateBadge = (count) => {
     if (!('setAppBadge' in navigator)) return;
     if (count > 0) {
@@ -78,12 +114,44 @@
     }
   };
 
+  const updateProgressRing = (remaining, total, hasOverdue) => {
+    const pct = total > 0 ? Math.round(((total - remaining) / total) * 100) : 100;
+    if (ringEl) {
+      ringEl.setAttribute('value', String(pct));
+      ringEl.setAttribute('aria-valuetext', `${remaining} of ${total} left`);
+    }
+    if (remEl) remEl.textContent = String(remaining);
+    if (totalEl) totalEl.textContent = String(total);
+    if (ringWrap) {
+      ringWrap.style.setProperty('--value', String(pct));
+      ringWrap.classList.toggle('is-overdue', Boolean(hasOverdue));
+      ringWrap.classList.toggle('is-clear', !hasOverdue && remaining === 0);
+    }
+    updateBadge(remaining);
+  };
+
   if (meHero) {
     updateBadge(Number(meHero.getAttribute('data-outstanding') || 0));
   }
 
-  // Optimistic tick + Undo toast on /me
+  // 6. Optimistic Tick -> Toast + Recently Completed List ("Not done" button)
   const toastEl = document.getElementById('toast-region');
+  const recentSection = document.getElementById('recently-completed-section');
+  const recentList = document.getElementById('recently-completed-list');
+  const recentCountEl = document.querySelector('[data-recent-count]');
+
+  const undoOccurrence = async (occId) => {
+    const res = await fetch(`/api/occurrences/${occId}/undo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    if (res.ok) {
+      window.location.reload();
+    }
+    return res.ok;
+  };
+
   const showUndoToast = (occId, title, isApproval) => {
     if (!toastEl) return;
     toastEl.textContent = '';
@@ -95,16 +163,9 @@
       const undoBtn = document.createElement('button');
       undoBtn.type = 'button';
       undoBtn.className = 'btn btn-secondary btn-sm';
-      undoBtn.textContent = 'Undo';
-      undoBtn.addEventListener('click', async () => {
-        const res = await fetch(`/api/occurrences/${occId}/undo`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: '{}',
-        });
-        if (res.ok) {
-          window.location.reload();
-        }
+      undoBtn.textContent = 'Not done';
+      undoBtn.addEventListener('click', () => {
+        undoOccurrence(occId);
       });
       toastEl.appendChild(undoBtn);
     }
@@ -115,7 +176,74 @@
     }, 10000);
   };
 
+  const appendRecentlyCompleted = (occId, title, csrfToken) => {
+    if (!recentSection || !recentList) return;
+    const li = document.createElement('li');
+    li.className = 'chore-row is-done';
+    li.setAttribute('data-occ-id', occId);
+
+    const main = document.createElement('div');
+    main.className = 'chore-main';
+
+    const iconSpan = document.createElement('span');
+    iconSpan.className = 'chore-icon';
+    iconSpan.setAttribute('aria-hidden', 'true');
+    iconSpan.textContent = '✅';
+
+    const textWrap = document.createElement('div');
+    const titleDiv = document.createElement('div');
+    titleDiv.className = 'chore-title';
+    titleDiv.textContent = title;
+    const metaDiv = document.createElement('div');
+    metaDiv.className = 'chore-meta';
+    metaDiv.textContent = 'Completed just now';
+
+    textWrap.append(titleDiv, metaDiv);
+    main.append(iconSpan, textWrap);
+
+    const form = document.createElement('form');
+    form.action = `/me/occurrences/${occId}/undo`;
+    form.method = 'post';
+    form.setAttribute('data-undo-form', '');
+
+    if (csrfToken) {
+      const csrfInput = document.createElement('input');
+      csrfInput.type = 'hidden';
+      csrfInput.name = '_csrf';
+      csrfInput.value = csrfToken;
+      form.appendChild(csrfInput);
+    }
+
+    const btn = document.createElement('button');
+    btn.type = 'submit';
+    btn.className = 'btn btn-secondary btn-sm';
+    btn.textContent = 'Not done';
+    form.appendChild(btn);
+
+    li.append(main, form);
+    recentList.prepend(li);
+    recentSection.hidden = false;
+    if (recentCountEl) {
+      recentCountEl.textContent = String(Number(recentCountEl.textContent || 0) + 1);
+    }
+  };
+
   document.addEventListener('submit', async (e) => {
+    const undoForm = e.target.closest('[data-undo-form]');
+    if (undoForm) {
+      const row = undoForm.closest('[data-occ-id]');
+      const occId = row?.getAttribute('data-occ-id');
+      if (!occId) return;
+      e.preventDefault();
+      try {
+        const ok = await undoOccurrence(occId);
+        if (!ok) undoForm.submit();
+      } catch {
+        undoForm.submit();
+      }
+      return;
+    }
+
     const form = e.target.closest('[data-done-form]');
     if (!form) return;
     e.preventDefault();
@@ -123,6 +251,7 @@
     const row = form.closest('[data-occ-id]');
     const occId = row?.getAttribute('data-occ-id');
     const title = row?.querySelector('.chore-title')?.textContent || 'Chore';
+    const csrfToken = form.querySelector('input[name="_csrf"]')?.value || '';
     if (!occId) {
       form.submit();
       return;
@@ -143,18 +272,20 @@
       row.remove();
       showUndoToast(occId, title, isApproval);
 
-      const remEl = document.querySelector('[data-ring-remaining]');
-      if (remEl && !isApproval) {
-        const nextVal = Math.max(0, Number(remEl.textContent || 0) - 1);
-        remEl.textContent = String(nextVal);
-        updateBadge(nextVal);
+      if (!isApproval) {
+        appendRecentlyCompleted(occId, title, csrfToken);
+        const currentRemaining = Number(remEl?.textContent || 0);
+        const currentTotal = Number(totalEl?.textContent || 0);
+        const nextRemaining = Math.max(0, currentRemaining - 1);
+        const remainingOverdue = document.querySelectorAll('.chore-row.is-overdue').length > 0;
+        updateProgressRing(nextRemaining, currentTotal, remainingOverdue);
       }
     } catch {
       form.submit();
     }
   });
 
-  // 5. Web Push Subscribe
+  // 7. Web Push Subscribe
   const pushBtn = document.getElementById('enable-push-btn');
   if (pushBtn && 'Notification' in window && 'serviceWorker' in navigator) {
     if (Notification.permission === 'granted') {
@@ -197,7 +328,7 @@
     });
   }
 
-  // 6. 20s polling while visible
+  // 8. 20s polling while visible
   const adminPage = document.querySelector('[data-admin-page]');
   if (meHero || adminPage) {
     let timer = null;
@@ -208,7 +339,7 @@
           const res = await fetch('/me/summary.json');
           if (res.ok) {
             const data = await res.json();
-            updateBadge(data.outstandingCount);
+            updateProgressRing(data.outstandingCount, data.totalForRing, data.overdue > 0);
           }
         } else if (adminPage) {
           await fetch('/admin/summary.json');
@@ -235,7 +366,7 @@
     startPolling();
   }
 
-  // 7. Accessible :user-invalid ARIA sync (Modern Web Guidance)
+  // 9. Accessible :user-invalid ARIA sync (Modern Web Guidance)
   const syncAria = (el) => {
     if (!el.matches?.('input, select, textarea')) return;
     const invalid = el.matches(':user-invalid');

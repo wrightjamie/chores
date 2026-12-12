@@ -1,0 +1,20 @@
+<% const remaining = it.remaining || 0; %>
+<% const total = it.total || 0; %>
+<% const pctDone = total > 0 ? Math.round(((total - remaining) / total) * 100) : 100; %>
+<% const stateClass = it.hasOverdue ? 'is-overdue' : (remaining === 0 ? 'is-clear' : ''); %>
+
+<div class="ds-ring-wrap <%= stateClass %>" data-ring-wrap>
+  <progress
+    class="ds-ring visually-hidden"
+    value="<%= pctDone %>"
+    max="100"
+    aria-label="Chore progress"
+    aria-valuetext="<%= remaining %> of <%= total %> left"
+    data-progress-ring
+  ></progress>
+  <div class="ds-ring-visual" aria-hidden="true"></div>
+  <div class="ds-ring-content" aria-hidden="true">
+    <strong data-ring-remaining><%= remaining %></strong>
+    <span>of <span data-ring-total><%= total %></span> left</span>
+  </div>
+</div>

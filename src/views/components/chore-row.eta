@@ -1,0 +1,40 @@
+<% const variant = it.variant || 'default'; %>
+<% const occ = it.occ; %>
+<li class="chore-row <%= variant === 'overdue' ? 'is-overdue' : (variant === 'pending' ? 'is-pending' : (variant === 'done' ? 'is-done' : '')) %>" data-occ-id="<%= occ.id %>">
+  <div class="chore-main">
+    <span class="chore-icon" aria-hidden="true"><%= variant === 'done' ? '✅' : occ.icon %></span>
+    <div>
+      <div class="chore-title"><%= occ.title %></div>
+      <div class="chore-meta">
+        <% if (variant === 'overdue') { %>
+          Was due <%= occ.dueHuman %><%= occ.requires_approval ? ' · 👀 Parent check' : '' %>
+        <% } else if (variant === 'pending') { %>
+          Submitted · Due <%= occ.dueHuman %>
+        <% } else if (variant === 'done') { %>
+          Completed <%= occ.doneHuman %>
+        <% } else { %>
+          Due <%= occ.dueHuman %><%= occ.requires_approval ? ' · 👀 Parent check' : '' %>
+        <% } %>
+      </div>
+      <% if (occ.rejection_reason && (variant === 'overdue' || variant === 'default')) { %>
+        <div class="rejection-banner">🔄 Needs another look: <%= occ.rejection_reason %></div>
+      <% } %>
+    </div>
+  </div>
+
+  <% if (variant === 'pending') { %>
+    <span class="badge badge-warn">Waiting 👀</span>
+  <% } else if (variant === 'done') { %>
+    <% if (occ.canUndo) { %>
+      <form action="/me/occurrences/<%= occ.id %>/undo" method="post" data-undo-form>
+        <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+        <button type="submit" class="btn btn-secondary btn-sm">Not done</button>
+      </form>
+    <% } %>
+  <% } else { %>
+    <form action="/me/occurrences/<%= occ.id %>/done" method="post" data-done-form>
+      <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+      <button type="submit" class="btn <%= variant === 'overdue' ? 'btn-danger' : (it.btnStyle || 'btn-primary') %> btn-tick">Done</button>
+    </form>
+  <% } %>
+</li>

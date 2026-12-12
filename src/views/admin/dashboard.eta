@@ -1,12 +1,12 @@
-<%~ include('./nav.eta') %>
+<%~ include('./nav.eta', it) %>
 
 <section class="page-head" data-admin-page>
   <h1>Parent Dashboard</h1>
   <div class="toolbar">
-    <button type="button" class="btn btn-secondary" data-dialog-open="school-holiday-dialog">
+    <button type="button" class="btn btn-secondary <%= it.activeSchool ? 'is-active' : '' %>" data-dialog-open="school-holiday-dialog">
       🏫 School holiday
     </button>
-    <button type="button" class="btn btn-secondary" data-dialog-open="chore-pause-dialog">
+    <button type="button" class="btn btn-secondary <%= it.activePause ? 'is-active-warn' : '' %>" data-dialog-open="chore-pause-dialog">
       ⏸️ Pause chores
     </button>
     <form action="/admin/rota/swap" method="post" class="inline-form">
@@ -130,7 +130,7 @@
 </section>
 
 <section aria-labelledby="members-status-heading">
-  <h2 id="members-status-heading">Family Status & Home Assistant</h2>
+  <h2 id="members-status-heading">Family Status &amp; Home Assistant</h2>
   <div class="status-grid">
     <% for (const m of it.memberCards) { %>
       <article class="card member-status-card" data-member-id="<%= m.id %>">
@@ -138,9 +138,7 @@
           <span aria-hidden="true"><%= m.avatar_emoji %></span>
           <strong><%= m.display_name %></strong>
           <% if (m.ha_key) { %>
-            <span class="lock-pill <%= m.computed.locked ? 'is-locked' : 'is-unlocked' %>">
-              <%= m.computed.locked ? '🔒 Locked' : '🔓 Unlocked' %>
-            </span>
+            <%~ include('../components/lock-pill.eta', { locked: m.computed.locked }) %>
           <% } %>
         </header>
         <dl class="mini-stats">
@@ -162,6 +160,15 @@
   </div>
 </section>
 
+<%~ include('../components/quick-pause-card.eta', {
+  csrfToken: it.csrfToken,
+  activeSchool: it.activeSchool,
+  activePause: it.activePause,
+  todayStr: it.todayStr,
+  oneWeekEndStr: it.oneWeekEndStr,
+  nextMondayEndStr: it.nextMondayEndStr,
+}) %>
+
 <!-- Native Modal Dialog: School Holiday -->
 <dialog id="school-holiday-dialog" closedby="any" aria-labelledby="school-holiday-title">
   <h1 id="school-holiday-title">🏫 School Holiday</h1>
@@ -172,6 +179,7 @@
     <div class="dialog-presets">
       <button type="submit" name="preset" value="1d" class="btn btn-secondary">1 day (today only)</button>
       <button type="submit" name="preset" value="1w" class="btn btn-secondary">1 week (7 days)</button>
+      <button type="submit" name="preset" value="until_next_monday" class="btn btn-secondary">Until next Monday</button>
     </div>
     <hr>
     <div class="field">
@@ -199,6 +207,7 @@
     <div class="dialog-presets">
       <button type="submit" name="preset" value="1d" class="btn btn-secondary">1 day (today)</button>
       <button type="submit" name="preset" value="1w" class="btn btn-secondary">1 week</button>
+      <button type="submit" name="preset" value="until_next_monday" class="btn btn-secondary">Until next Monday</button>
       <button type="submit" name="preset" value="until_resumed" class="btn btn-secondary">Until resumed</button>
     </div>
     <hr>

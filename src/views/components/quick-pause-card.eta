@@ -1,0 +1,46 @@
+<% const sh = it.activeSchool; %>
+<% const cp = it.activePause; %>
+<% const sh1d = sh && sh.end_date === it.todayStr; %>
+<% const sh1w = sh && sh.end_date === it.oneWeekEndStr; %>
+<% const shMon = sh && sh.end_date === it.nextMondayEndStr; %>
+<% const cp1d = cp && cp.end_date === it.todayStr; %>
+<% const cp1w = cp && cp.end_date === it.oneWeekEndStr; %>
+<% const cpMon = cp && cp.end_date === it.nextMondayEndStr; %>
+<% const cpIndef = cp && cp.end_date === null; %>
+
+<section class="card" aria-labelledby="quick-pause-heading">
+  <h2 id="quick-pause-heading">Quick Holiday &amp; Pause</h2>
+  <div class="quick-pause-grid">
+    <div class="quick-pause-box <%= sh ? 'is-active' : '' %>">
+      <h3>
+        <span>🏫 School Holiday</span>
+        <% if (sh) { %><span class="badge">Active</span><% } %>
+      </h3>
+      <form action="/admin/holidays/quick" method="post" class="dialog-presets">
+        <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+        <input type="hidden" name="type" value="school_holiday">
+        <input type="hidden" name="label" value="School holiday">
+        <button type="submit" name="preset" value="1d" class="btn btn-secondary btn-sm <%= sh1d ? 'is-active' : '' %>"<% if (sh1d) { %> aria-pressed="true"<% } %>>1 day</button>
+        <button type="submit" name="preset" value="1w" class="btn btn-secondary btn-sm <%= sh1w ? 'is-active' : '' %>"<% if (sh1w) { %> aria-pressed="true"<% } %>>1 week</button>
+        <button type="submit" name="preset" value="until_next_monday" class="btn btn-secondary btn-sm <%= shMon ? 'is-active' : '' %>"<% if (shMon) { %> aria-pressed="true"<% } %>>Until next Monday</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-dialog-open="school-holiday-dialog">Custom…</button>
+      </form>
+    </div>
+
+    <div class="quick-pause-box <%= cp ? 'is-active-warn' : '' %>">
+      <h3>
+        <span>⏸️ Chore Pause</span>
+        <% if (cp) { %><span class="badge badge-warn">Active</span><% } %>
+      </h3>
+      <form action="/admin/holidays/quick" method="post" class="dialog-presets">
+        <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+        <input type="hidden" name="type" value="chore_pause">
+        <input type="hidden" name="label" value="Chore pause">
+        <button type="submit" name="preset" value="1d" class="btn btn-secondary btn-sm <%= cp1d ? 'is-active-warn' : '' %>"<% if (cp1d) { %> aria-pressed="true"<% } %>>1 day</button>
+        <button type="submit" name="preset" value="1w" class="btn btn-secondary btn-sm <%= cp1w ? 'is-active-warn' : '' %>"<% if (cp1w) { %> aria-pressed="true"<% } %>>1 week</button>
+        <button type="submit" name="preset" value="until_next_monday" class="btn btn-secondary btn-sm <%= cpMon ? 'is-active-warn' : '' %>"<% if (cpMon) { %> aria-pressed="true"<% } %>>Until next Monday</button>
+        <button type="submit" name="preset" value="until_resumed" class="btn btn-secondary btn-sm <%= cpIndef ? 'is-active-warn' : '' %>"<% if (cpIndef) { %> aria-pressed="true"<% } %>>Until resumed</button>
+      </form>
+    </div>
+  </div>
+</section>

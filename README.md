@@ -69,7 +69,7 @@ npm run dev
    docker exec -it chores node scripts/create-user.js --role parent --username dad
    ```
 
-   Or seed the starter family, bins, daily chores, and `Dinner` trigger:
+   Or seed the starter family, bins, daily chores, and `Dinner` trigger (defaults to password `pass` unless `SEED_DEFAULT_PASSWORD` is set — change starter passwords in `/admin/members` before exposing publicly):
 
    ```bash
    docker exec -it chores node scripts/seed.js

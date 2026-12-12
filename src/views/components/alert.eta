@@ -1,0 +1,6 @@
+<div class="alert alert-<%= it.type || 'info' %>"<% if (it.role) { %> role="<%= it.role %>"<% } %>>
+  <span><%~ it.messageHtml %></span>
+  <% if (it.actionHtml) { %>
+    <%~ it.actionHtml %>
+  <% } %>
+</div>

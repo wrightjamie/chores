@@ -100,30 +100,14 @@
     </div>
   <% } %>
 
-  <div class="trigger-grid">
+  <div class="trigger-buttons">
     <% for (const t of it.triggers) { %>
-      <form action="/admin/triggers/<%= t.slug %>/fire" method="post" class="trigger-card">
+      <form action="/admin/triggers/<%= t.slug %>/fire" method="post" class="inline-form">
         <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-        <div class="trigger-head">
-          <span class="trigger-icon" aria-hidden="true"><%= t.icon %></span>
-          <strong><%= t.name %></strong>
-        </div>
-        <div class="trigger-opts">
-          <label>
-            Warn (min)
-            <input type="number" name="warning_minutes" value="<%= t.warning_minutes %>" min="0" max="120" class="input-xs">
-          </label>
-          <label>
-            Deadline
-            <select name="deadline_mode" class="input-xs">
-              <option value="">Default</option>
-              <option value="immediate">Immediate</option>
-              <option value="minutes">+45 min</option>
-            </select>
-            <input type="hidden" name="deadline_minutes" value="45">
-          </label>
-        </div>
-        <button type="submit" class="btn btn-primary">Fire <%= t.name %></button>
+        <button type="submit" class="btn btn-primary btn-lg trigger-btn" title="<%= t.summaryText %>">
+          <span aria-hidden="true"><%= t.icon %></span>
+          <span><%= t.name %></span>
+        </button>
       </form>
     <% } %>
   </div>
@@ -155,6 +139,55 @@
         <% if (m.ha_key) { %>
           <p class="muted small">HA Webhook: <%= m.lastResult || 'Not sent yet' %><%= m.lastSentAt ? ` (${m.lastSentAt})` : '' %></p>
         <% } %>
+        <details class="member-chores-details">
+          <summary class="member-chores-summary">View chores (<%= m.chores.length %>)</summary>
+          <% if (m.chores.length === 0) { %>
+            <p class="muted small">No chores this week.</p>
+          <% } else { %>
+            <ul class="member-chores-list">
+              <% for (const ch of m.chores) { %>
+                <li class="member-chore-item <%= ch.bucket === 'overdue' ? 'is-overdue' : (ch.bucket === 'done' ? 'is-done' : '') %>">
+                  <div class="member-chore-info">
+                    <span aria-hidden="true"><%= ch.bucket === 'done' ? '✅' : ch.icon %></span>
+                    <div>
+                      <div class="member-chore-title"><%= ch.title %></div>
+                      <div class="muted small">
+                        <% if (ch.bucket === 'done') { %>
+                          Done <%= ch.doneHuman %>
+                        <% } else if (ch.bucket === 'pending') { %>
+                          Waiting QC · Due <%= ch.dueHuman %>
+                        <% } else if (ch.bucket === 'overdue') { %>
+                          Overdue (was <%= ch.dueHuman %>)
+                        <% } else { %>
+                          Due <%= ch.dueHuman %>
+                        <% } %>
+                      </div>
+                    </div>
+                  </div>
+                  <% if (ch.bucket !== 'done') { %>
+                    <div class="member-chore-actions">
+                      <% if (ch.bucket === 'pending') { %>
+                        <form action="/admin/occurrences/<%= ch.id %>/approve" method="post" class="inline-form">
+                          <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+                          <button type="submit" class="btn btn-primary btn-sm">Approve</button>
+                        </form>
+                      <% } else { %>
+                        <form action="/admin/occurrences/<%= ch.id %>/done" method="post" class="inline-form">
+                          <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+                          <button type="submit" class="btn btn-secondary btn-sm">Done</button>
+                        </form>
+                      <% } %>
+                      <form action="/admin/occurrences/<%= ch.id %>/excuse" method="post" class="inline-form">
+                        <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+                        <button type="submit" class="btn btn-secondary btn-sm">Excuse</button>
+                      </form>
+                    </div>
+                  <% } %>
+                </li>
+              <% } %>
+            </ul>
+          <% } %>
+        </details>
       </article>
     <% } %>
   </div>

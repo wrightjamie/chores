@@ -80,6 +80,10 @@ describe('/me, /admin, and /healthz routes', () => {
     expect(adminRes.body).not.toContain('&quot;page&quot;');
     expect(adminRes.body).toContain('id="admin-settings-menu"');
     expect(adminRes.body).toContain('Until next Monday');
+    expect(adminRes.body).toContain('View chores');
+    expect(adminRes.body).toContain('Empty &amp; fill the dishwasher');
+    expect(adminRes.body).not.toContain('name="warning_minutes"');
+    expect(adminRes.body).not.toContain('name="deadline_mode"');
 
     const shRes = await ctx.app.inject({
       method: 'POST',

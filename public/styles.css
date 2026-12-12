@@ -319,32 +319,81 @@
     gap: var(--space-4);
   }
 
-  .trigger-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: var(--space-4);
-  }
-
-  .trigger-card {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    padding: var(--space-4);
+  .trigger-buttons {
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
     gap: var(--space-3);
   }
 
-  .trigger-head {
+  .trigger-btn {
+    min-inline-size: 140px;
+  }
+
+  .member-chores-details {
+    margin-block-start: var(--space-3);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid var(--border);
+  }
+
+  .member-chores-summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.9rem;
+    color: var(--brand-accent);
+    padding-block: var(--space-1);
+    user-select: none;
+  }
+
+  .member-chores-summary:hover {
+    text-decoration: underline;
+  }
+
+  .member-chores-list {
+    list-style: none;
+    margin: var(--space-2) 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .member-chore-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+  }
+
+  .member-chore-item.is-overdue {
+    border-color: var(--danger);
+    background: var(--danger-bg);
+  }
+
+  .member-chore-item.is-done {
+    opacity: 0.75;
+  }
+
+  .member-chore-info {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    font-size: 1.1rem;
+    min-inline-size: 0;
+    flex: 1 1 140px;
   }
 
-  .trigger-opts {
+  .member-chore-title {
+    font-weight: 600;
+    font-size: 0.9rem;
+  }
+
+  .member-chore-actions {
     display: flex;
-    gap: var(--space-3);
-    font-size: 0.85rem;
+    gap: var(--space-1);
   }
 
   /* Admin Tabs + Settings Cog Menu */

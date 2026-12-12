@@ -1,6 +1,7 @@
 services:
   chores:
     build: .
+    pull_policy: build
     container_name: chores
     restart: unless-stopped
     ports:

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { computeMemberLockState } from '../domain/locks.js';
 import { verifyApiToken } from '../services/auth.js';
+import { recordTestPushResponse } from '../services/notifications.js';
 import {
   approveOccurrence,
   cancelPendingTriggerRun,
@@ -16,6 +17,11 @@ const subscribeSchema = z.object({
     p256dh: z.string().min(1),
     auth: z.string().min(1),
   }),
+});
+
+const testPushRespondSchema = z.object({
+  response: z.enum(['yes', 'no']),
+  via: z.enum(['notification', 'app']).optional(),
 });
 
 const fireBodySchema = z
@@ -68,6 +74,28 @@ export function registerApiRoutes(app, { db, clock, config, pushService, lockSyn
         pushService.removeSubscription(request.member.id, endpoint);
       }
       return reply.send({ ok: true });
+    }
+  );
+
+  // POST /api/push/tests/:id/respond — used by SW notification Yes/No actions
+  app.post(
+    '/api/push/tests/:id/respond',
+    { preHandler: [requireAuth, verifyOriginHost] },
+    async (request, reply) => {
+      const parsed = testPushRespondSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'Invalid response' });
+      }
+      const res = recordTestPushResponse(db, clock, {
+        testPushId: Number(request.params.id),
+        actorMember: request.member,
+        response: parsed.data.response,
+        via: parsed.data.via || 'notification',
+      });
+      if (!res.ok) {
+        return reply.code(res.statusCode).send({ error: res.error });
+      }
+      return reply.send({ ok: true, alreadyRecorded: res.alreadyRecorded, testPush: res.record });
     }
   );
 

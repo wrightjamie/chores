@@ -103,6 +103,38 @@ self.addEventListener('notificationclick', (event) => {
     return;
   }
 
+  if ((action === 'test_yes' || action === 'test_no') && payloadData.testPushId) {
+    const responseVal = action === 'test_yes' ? 'yes' : 'no';
+    event.waitUntil(
+      fetch(`/api/push/tests/${payloadData.testPushId}/respond`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ response: responseVal, via: 'notification' }),
+      })
+        .then((res) => {
+          if (res.status === 401) {
+            return self.clients.openWindow(
+              `/login?next=${encodeURIComponent(payloadData.url || '/me')}`
+            );
+          }
+          if (res.ok) {
+            return self.registration.showNotification(
+              `Response recorded: ${responseVal === 'yes' ? '✅ Yes' : '❌ No'}`,
+              {
+                body: 'Your test notification response has been saved.',
+                icon: '/icons/icon-192.png',
+                tag: `ack-test-push-${payloadData.testPushId}`,
+              }
+            );
+          }
+          return self.clients.openWindow(payloadData.url || '/me');
+        })
+        .catch(() => self.clients.openWindow(payloadData.url || '/me'))
+    );
+    return;
+  }
+
   const targetUrl = payloadData.url || '/me';
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {

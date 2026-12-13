@@ -40,6 +40,40 @@
     </div>
   <% } %>
 
+  <% if (it.pushConfigured) { %>
+    <div class="push-test-bar" id="push-test-bar" <%= it.hasPushSub ? '' : 'hidden' %>>
+      <span class="muted small">🔔 Push notifications enabled</span>
+      <form action="/me/push/test" method="post" class="inline-form">
+        <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+        <button type="submit" class="btn btn-secondary btn-sm">Send test push</button>
+      </form>
+    </div>
+  <% } %>
+
+  <% if (it.pushErr) { %>
+    <div class="alert alert-danger" role="alert">❌ <%= it.pushErr %></div>
+  <% } else if (it.pushMsg) { %>
+    <div class="alert alert-success" role="status">✅ <%= it.pushMsg %></div>
+  <% } %>
+
+  <% if (it.pendingTestPush) { %>
+    <div class="alert alert-info" role="region" aria-label="Test notification confirmation">
+      <span>🔔 Test notification sent <%= it.pendingTestPush.sentAtHuman %> — did you receive it?</span>
+      <div class="actions-cell">
+        <form action="/me/push/tests/<%= it.pendingTestPush.id %>/respond" method="post" class="inline-form">
+          <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+          <input type="hidden" name="response" value="yes">
+          <button type="submit" class="btn btn-primary btn-sm">✅ Yes</button>
+        </form>
+        <form action="/me/push/tests/<%= it.pendingTestPush.id %>/respond" method="post" class="inline-form">
+          <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+          <input type="hidden" name="response" value="no">
+          <button type="submit" class="btn btn-secondary btn-sm">❌ No</button>
+        </form>
+      </div>
+    </div>
+  <% } %>
+
   <% if (it.undoId) { %>
     <div class="alert alert-success undo-banner">
       <span>✅ Marked done!</span>
@@ -111,3 +145,5 @@
     <% } %>
   </ul>
 </section>
+
+<p class="me-history-link"><a href="/me/history" class="btn btn-secondary btn-sm">View 14-day history</a></p>

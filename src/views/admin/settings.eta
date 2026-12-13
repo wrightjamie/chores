@@ -46,3 +46,79 @@
 
   <button type="submit" class="btn btn-primary">Save Settings</button>
 </form>
+
+<section class="card" aria-labelledby="push-tests-heading">
+  <div class="toolbar">
+    <h2 id="push-tests-heading">Push Notification Testing</h2>
+    <a href="/admin/settings" class="btn btn-secondary btn-sm">Refresh results</a>
+  </div>
+
+  <% if (it.pushErr) { %>
+    <div class="alert alert-danger" role="alert">❌ <%= it.pushErr %></div>
+  <% } else if (it.pushMsg) { %>
+    <div class="alert alert-success" role="status">✅ <%= it.pushMsg %></div>
+  <% } %>
+
+  <% if (!it.pushConfigured) { %>
+    <div class="alert alert-warn">⚠️ <code>VAPID_PUBLIC_KEY</code> and <code>VAPID_PRIVATE_KEY</code> are not configured. Set them in your environment to send push notifications.</div>
+  <% } %>
+
+  <form action="/admin/settings/test-push" method="post" class="stack-form">
+    <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+    <div class="form-row">
+      <div class="field">
+        <label for="test-push-member">Recipient</label>
+        <select id="test-push-member" name="member_id">
+          <% for (const m of it.members) { %>
+            <option value="<%= m.id %>" <%= m.id === it.member.id ? 'selected' : '' %>>
+              <%= m.avatar_emoji %> <%= m.display_name %> (<%= m.pushSubCount %> device<%= m.pushSubCount === 1 ? '' : 's' %>)
+            </option>
+          <% } %>
+        </select>
+      </div>
+      <button type="submit" class="btn btn-primary" <%= !it.pushConfigured ? 'disabled' : '' %>>🔔 Send Test Push</button>
+    </div>
+    <p class="muted small">Notifications include <strong>✅ Yes</strong> and <strong>❌ No</strong> buttons (or tap the notification to confirm in the app) and record the response below.</p>
+  </form>
+
+  <h3>Recent Test Results</h3>
+  <% if (it.pushTests.length === 0) { %>
+    <p class="muted">No test notifications sent yet.</p>
+  <% } else { %>
+    <div tabindex="0" role="region" aria-labelledby="push-tests-caption" class="table-wrapper">
+      <table class="data-table push-tests-table">
+        <caption id="push-tests-caption" class="visually-hidden">Recent push notification test results</caption>
+        <thead>
+          <tr>
+            <th>Recipient</th>
+            <th>Sent by</th>
+            <th>Sent</th>
+            <th>Devices</th>
+            <th>Response</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% for (const t of it.pushTests) { %>
+            <tr>
+              <th scope="row"><%= t.recipient_emoji %> <%= t.recipient_name %></th>
+              <td><%= t.sender_name || '—' %></td>
+              <td><%= t.sentAtHuman %></td>
+              <td><%= t.devices_sent %> sent<% if (t.devices_deleted > 0) { %>, <%= t.devices_deleted %> expired<% } %></td>
+              <td>
+                <% if (t.response === 'yes') { %>
+                  <span class="badge badge-success">✅ Yes</span>
+                  <span class="muted small">via <%= t.responded_via %> · <%= t.respondedAtHuman %></span>
+                <% } else if (t.response === 'no') { %>
+                  <span class="badge badge-danger">❌ No</span>
+                  <span class="muted small">via <%= t.responded_via %> · <%= t.respondedAtHuman %></span>
+                <% } else { %>
+                  <span class="badge badge-warn">⏳ Pending</span>
+                <% } %>
+              </td>
+            </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</section>

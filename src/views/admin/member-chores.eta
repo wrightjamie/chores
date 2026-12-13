@@ -1,0 +1,199 @@
+<%~ include('./nav.eta', it) %>
+
+<% const m = it.targetMember; %>
+<% const s = it.summary; %>
+<% const total = s.totalForRing || 0; %>
+<% const remaining = s.outstandingCount || 0; %>
+<% const pctDone = total > 0 ? Math.round(((total - remaining) / total) * 100) : 100; %>
+<% const returnTo = `/admin/members/${m.id}/chores`; %>
+
+<style nonce="<%= it.cspNonce %>">
+  .ds-ring-wrap { --value: <%= pctDone %>; }
+</style>
+
+<section class="page-head">
+  <a href="/admin" class="btn btn-secondary btn-sm">← Dashboard</a>
+
+  <form action="/admin/members/chores" method="get" class="member-switcher-form">
+    <label for="member-switcher-select" class="visually-hidden">Switch member</label>
+    <select id="member-switcher-select" name="member_id" data-member-switcher>
+      <% for (const opt of it.allMembers) { %>
+        <option value="<%= opt.id %>"<% if (opt.id === m.id) { %> selected<% } %>>
+          <%= opt.avatar_emoji %> <%= opt.display_name %>
+        </option>
+      <% } %>
+    </select>
+    <noscript><button type="submit" class="btn btn-secondary btn-sm">Go</button></noscript>
+  </form>
+</section>
+
+<section class="me-hero card">
+  <div class="me-hero-top">
+    <div class="me-identity">
+      <span class="me-avatar" aria-hidden="true"><%= m.avatar_emoji %></span>
+      <div>
+        <h1><%= m.display_name %>’s Chores</h1>
+        <% if (m.ha_key) { %>
+          <%~ include('../components/lock-pill.eta', {
+            locked: s.lockInfo.locked,
+            lockedText: '🔒 Devices locked',
+            unlockedText: '🔓 Devices unlocked',
+          }) %>
+          <p class="muted small">HA: <%= it.lastResult || 'Not sent yet' %><%= it.lastSentAt ? ` (${it.lastSentAt})` : '' %></p>
+        <% } %>
+      </div>
+    </div>
+
+    <%~ include('../components/progress-ring.eta', {
+      remaining,
+      total,
+      hasOverdue: s.overdue.length > 0
+    }) %>
+  </div>
+</section>
+
+<% if (s.overdue.length > 0) { %>
+<section class="chore-section" aria-labelledby="mc-overdue-heading">
+  <h2 id="mc-overdue-heading" class="heading-danger">Overdue (<%= s.overdue.length %>)</h2>
+  <ul class="chore-list">
+    <% for (const occ of s.overdue) { %>
+      <li class="chore-row is-overdue">
+        <div class="chore-main">
+          <span class="chore-icon" aria-hidden="true"><%= occ.icon %></span>
+          <div>
+            <div class="chore-title"><%= occ.title %></div>
+            <div class="chore-meta">Was due <%= occ.dueHuman %></div>
+          </div>
+        </div>
+        <div class="qc-actions">
+          <form action="/admin/occurrences/<%= occ.id %>/done" method="post" class="inline-form">
+            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+            <input type="hidden" name="return_to" value="<%= returnTo %>">
+            <button type="submit" class="btn btn-danger btn-sm">Done</button>
+          </form>
+          <form action="/admin/occurrences/<%= occ.id %>/excuse" method="post" class="inline-form">
+            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+            <input type="hidden" name="return_to" value="<%= returnTo %>">
+            <button type="submit" class="btn btn-secondary btn-sm">Excuse</button>
+          </form>
+        </div>
+      </li>
+    <% } %>
+  </ul>
+</section>
+<% } %>
+
+<section class="chore-section" aria-labelledby="mc-today-heading">
+  <h2 id="mc-today-heading">Due today (<%= s.dueToday.length %>)</h2>
+  <% if (s.dueToday.length === 0) { %>
+    <p class="muted card">Nothing due today 🎉</p>
+  <% } else { %>
+    <ul class="chore-list">
+      <% for (const occ of s.dueToday) { %>
+        <li class="chore-row">
+          <div class="chore-main">
+            <span class="chore-icon" aria-hidden="true"><%= occ.icon %></span>
+            <div>
+              <div class="chore-title"><%= occ.title %></div>
+              <div class="chore-meta">Due <%= occ.dueHuman %></div>
+            </div>
+          </div>
+          <div class="qc-actions">
+            <form action="/admin/occurrences/<%= occ.id %>/done" method="post" class="inline-form">
+              <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+              <input type="hidden" name="return_to" value="<%= returnTo %>">
+              <button type="submit" class="btn btn-primary btn-sm">Done</button>
+            </form>
+            <form action="/admin/occurrences/<%= occ.id %>/excuse" method="post" class="inline-form">
+              <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+              <input type="hidden" name="return_to" value="<%= returnTo %>">
+              <button type="submit" class="btn btn-secondary btn-sm">Excuse</button>
+            </form>
+          </div>
+        </li>
+      <% } %>
+    </ul>
+  <% } %>
+</section>
+
+<% if (s.waitingCheck.length > 0) { %>
+<section class="chore-section" aria-labelledby="mc-waiting-heading">
+  <h2 id="mc-waiting-heading">Waiting for check 👀 (<%= s.waitingCheck.length %>)</h2>
+  <ul class="chore-list">
+    <% for (const occ of s.waitingCheck) { %>
+      <li class="chore-row is-pending">
+        <div class="chore-main">
+          <span class="chore-icon" aria-hidden="true"><%= occ.icon %></span>
+          <div>
+            <div class="chore-title"><%= occ.title %></div>
+            <div class="chore-meta">Due <%= occ.dueHuman %></div>
+          </div>
+        </div>
+        <div class="qc-actions">
+          <form action="/admin/occurrences/<%= occ.id %>/approve" method="post" class="inline-form">
+            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+            <input type="hidden" name="return_to" value="<%= returnTo %>">
+            <button type="submit" class="btn btn-primary btn-sm">✅ Approve</button>
+          </form>
+          <form action="/admin/occurrences/<%= occ.id %>/reject" method="post" class="inline-form">
+            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+            <input type="hidden" name="return_to" value="<%= returnTo %>">
+            <input type="text" name="reason" placeholder="Reason" aria-label="Rejection reason" class="input-sm">
+            <button type="submit" class="btn btn-danger btn-sm">🔄 Reject</button>
+          </form>
+        </div>
+      </li>
+    <% } %>
+  </ul>
+</section>
+<% } %>
+
+<% if (s.thisWeek.length > 0) { %>
+<section class="chore-section" aria-labelledby="mc-week-heading">
+  <h2 id="mc-week-heading">This week (<%= s.thisWeek.length %>)</h2>
+  <ul class="chore-list">
+    <% for (const occ of s.thisWeek) { %>
+      <li class="chore-row">
+        <div class="chore-main">
+          <span class="chore-icon" aria-hidden="true"><%= occ.icon %></span>
+          <div>
+            <div class="chore-title"><%= occ.title %></div>
+            <div class="chore-meta">Due <%= occ.dueHuman %></div>
+          </div>
+        </div>
+        <div class="qc-actions">
+          <form action="/admin/occurrences/<%= occ.id %>/done" method="post" class="inline-form">
+            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+            <input type="hidden" name="return_to" value="<%= returnTo %>">
+            <button type="submit" class="btn btn-secondary btn-sm">Done</button>
+          </form>
+          <form action="/admin/occurrences/<%= occ.id %>/excuse" method="post" class="inline-form">
+            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+            <input type="hidden" name="return_to" value="<%= returnTo %>">
+            <button type="submit" class="btn btn-secondary btn-sm">Excuse</button>
+          </form>
+        </div>
+      </li>
+    <% } %>
+  </ul>
+</section>
+<% } %>
+
+<% if (s.doneToday.length > 0) { %>
+<section class="chore-section" aria-labelledby="mc-done-heading">
+  <h2 id="mc-done-heading">Done today (<%= s.doneToday.length %>)</h2>
+  <ul class="chore-list">
+    <% for (const occ of s.doneToday) { %>
+      <li class="chore-row is-done">
+        <div class="chore-main">
+          <span class="chore-icon" aria-hidden="true">✅</span>
+          <div>
+            <div class="chore-title"><%= occ.title %></div>
+            <div class="chore-meta">Completed <%= occ.doneHuman %></div>
+          </div>
+        </div>
+      </li>
+    <% } %>
+  </ul>
+</section>
+<% } %>

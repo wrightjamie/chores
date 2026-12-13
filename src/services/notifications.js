@@ -3,6 +3,7 @@ import { getJsonSetting } from '../db/index.js';
 import { isNotificationHeld } from '../domain/holidays.js';
 import { parseImpacts } from '../domain/locks.js';
 import { parseSchedule } from '../domain/schedule.js';
+import { logEvent } from './events.js';
 
 /**
  * Load quiet_hours, school_hours, and holidays once for notification evaluation.
@@ -406,4 +407,134 @@ export async function notifyWebhookFailing(pushService, errorMessage) {
     },
     { onlyNotifyOnCompletion: false }
   );
+}
+
+/**
+ * Send a test push notification with Yes/No acknowledgement actions to a member
+ * and persist a push_test_logs record when at least one device succeeds.
+ */
+export async function sendTestPush(db, clock, pushService, { targetMember, actorMember }) {
+  if (!pushService?.isConfigured()) {
+    return {
+      ok: false,
+      reason: 'not_configured',
+      sent: 0,
+      deleted: 0,
+      error: 'Push notifications are not configured (missing VAPID keys).',
+    };
+  }
+
+  const nowIso = clock.nowIso();
+  const info = db
+    .prepare(
+      `INSERT INTO push_test_logs (member_id, sent_by_member_id, sent_at, devices_sent, devices_deleted)
+       VALUES (?, ?, ?, 0, 0)`
+    )
+    .run(targetMember.id, actorMember?.id ?? null, nowIso);
+  const testPushId = Number(info.lastInsertRowid);
+
+  const payload = {
+    title: '🔔 Test Notification',
+    body:
+      actorMember && actorMember.id !== targetMember.id
+        ? `Sent by ${actorMember.display_name}. Tap Yes or No to confirm receipt.`
+        : 'Push notifications are working! Tap Yes or No to confirm receipt.',
+    tag: `test-push-${testPushId}`,
+    requireInteraction: true,
+    renotify: true,
+    data: {
+      url: `/me?test_push=${testPushId}`,
+      testPushId,
+      actionType: 'test_ack',
+    },
+    actions: [
+      { action: 'test_yes', title: '✅ Yes' },
+      { action: 'test_no', title: '❌ No' },
+    ],
+  };
+
+  const res = await pushService.sendPushToMember(targetMember.id, payload);
+  const sent = res?.sent || 0;
+  const deleted = res?.deleted || 0;
+
+  if (sent === 0) {
+    db.prepare('DELETE FROM push_test_logs WHERE id = ?').run(testPushId);
+    return {
+      ok: false,
+      reason: deleted > 0 ? 'subscriptions_expired' : 'no_subscriptions',
+      sent: 0,
+      deleted,
+      error:
+        deleted > 0
+          ? 'Push subscription expired and was removed. Re-enable notifications on that device.'
+          : `No subscribed push devices found for ${targetMember.display_name}.`,
+    };
+  }
+
+  db.prepare('UPDATE push_test_logs SET devices_sent = ?, devices_deleted = ? WHERE id = ?').run(
+    sent,
+    deleted,
+    testPushId
+  );
+
+  logEvent(db, clock, {
+    actor: actorMember?.username || targetMember.username,
+    type: 'push_test_sent',
+    memberId: targetMember.id,
+    data: { testPushId, sent, deleted },
+  });
+
+  return { ok: true, testPushId, sent, deleted };
+}
+
+/**
+ * Record a member's Yes/No acknowledgement for a test push notification.
+ * Preserves the first recorded response if called more than once.
+ */
+export function recordTestPushResponse(
+  db,
+  clock,
+  { testPushId, actorMember, response, via = 'app' }
+) {
+  if (
+    !Number.isInteger(testPushId) ||
+    testPushId <= 0 ||
+    (response !== 'yes' && response !== 'no') ||
+    (via !== 'notification' && via !== 'app')
+  ) {
+    return { ok: false, statusCode: 400, error: 'Invalid response.' };
+  }
+
+  const row = db.prepare('SELECT * FROM push_test_logs WHERE id = ?').get(testPushId);
+  if (!row) {
+    return { ok: false, statusCode: 404, error: 'Test notification not found.' };
+  }
+  if (row.member_id !== actorMember.id) {
+    return {
+      ok: false,
+      statusCode: 403,
+      error: 'You can only respond to your own test notification.',
+    };
+  }
+  if (row.response !== null) {
+    return { ok: true, alreadyRecorded: true, record: row };
+  }
+
+  const nowIso = clock.nowIso();
+  db.prepare(
+    `UPDATE push_test_logs
+     SET response = ?, responded_at = ?, responded_via = ?
+     WHERE id = ? AND response IS NULL`
+  ).run(response, nowIso, via, testPushId);
+
+  const updated = db.prepare('SELECT * FROM push_test_logs WHERE id = ?').get(testPushId);
+
+  logEvent(db, clock, {
+    actor: actorMember.username,
+    type: 'push_test_responded',
+    memberId: actorMember.id,
+    data: { testPushId, response, via },
+  });
+
+  return { ok: true, alreadyRecorded: false, record: updated };
 }

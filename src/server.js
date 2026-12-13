@@ -145,10 +145,29 @@ export async function buildApp({
     request.member = resolved ? resolved.member : null;
     request.session = resolved ? resolved.session : null;
 
+    let myOutstandingCount = 0;
+    let myOverdueCount = 0;
+    if (request.member) {
+      const nowIso = clock.nowIso();
+      const row = database
+        .prepare(
+          `SELECT
+             COUNT(*) AS outstanding,
+             SUM(CASE WHEN due_at <= ? THEN 1 ELSE 0 END) AS overdue
+           FROM occurrences
+           WHERE member_id = ? AND status IN ('open', 'pending_approval') AND appears_at <= ?`
+        )
+        .get(nowIso, request.member.id, nowIso);
+      myOutstandingCount = row?.outstanding || 0;
+      myOverdueCount = row?.overdue || 0;
+    }
+
     reply.locals = {
       member: request.member,
       cspNonce: nonce,
       currentPath: request.url.split('?')[0],
+      myOutstandingCount,
+      myOverdueCount,
       publicUrl: config.PUBLIC_URL,
       vapidPublicKey: config.VAPID_PUBLIC_KEY || '',
       csrfToken: '',

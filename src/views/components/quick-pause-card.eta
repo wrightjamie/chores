@@ -13,7 +13,7 @@
   <div class="quick-pause-grid">
     <div class="quick-pause-box <%= sh ? 'is-active' : '' %>">
       <h3>
-        <span>🏫 School Holiday</span>
+        <span>✈️ School Holiday</span>
         <% if (sh) { %><span class="badge">Active</span><% } %>
       </h3>
       <form action="/admin/holidays/quick" method="post" class="dialog-presets">

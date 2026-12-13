@@ -292,7 +292,10 @@
       navigator.serviceWorker.ready
         .then((reg) => reg.pushManager.getSubscription())
         .then((sub) => {
-          if (sub) document.getElementById('push-banner')?.setAttribute('hidden', '');
+          if (sub) {
+            document.getElementById('push-banner')?.setAttribute('hidden', '');
+            document.getElementById('push-test-bar')?.removeAttribute('hidden');
+          }
         })
         .catch(() => {});
     }
@@ -324,6 +327,7 @@
       });
       if (res.ok) {
         document.getElementById('push-banner')?.setAttribute('hidden', '');
+        document.getElementById('push-test-bar')?.removeAttribute('hidden');
       }
     });
   }
@@ -366,7 +370,17 @@
     startPolling();
   }
 
-  // 9. Setup Wizard: + Add another member row
+  // 9. Admin Member Switcher Dropdown
+  const memberSwitcher = document.querySelector('[data-member-switcher]');
+  if (memberSwitcher) {
+    memberSwitcher.addEventListener('change', () => {
+      if (memberSwitcher.value) {
+        window.location.href = `/admin/members/${memberSwitcher.value}/chores`;
+      }
+    });
+  }
+
+  // 10. Setup Wizard: + Add another member row
   const addMemberBtn = document.querySelector('[data-add-setup-member]');
   const setupMembersContainer = document.getElementById('setup-extra-members');
   if (addMemberBtn && setupMembersContainer) {

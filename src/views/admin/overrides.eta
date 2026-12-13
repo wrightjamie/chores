@@ -6,34 +6,51 @@
 
 <% for (const m of it.members) { %>
   <div class="card">
-    <h2><%= m.avatar_emoji %> <%= m.display_name %> (<code><%= m.ha_key %></code>)</h2>
+    <h2><%= m.avatar_emoji %> <%= m.display_name %></h2>
     <% if (m.override) { %>
-      <p class="badge badge-warn">Active: <strong><%= m.override.mode %></strong> · Expires: <%= m.override.expiresHuman %></p>
-      <form action="/admin/overrides/<%= m.id %>/clear" method="post" class="inline-form">
-        <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-        <button type="submit" class="btn btn-secondary btn-sm">Clear Override</button>
-      </form>
+      <div class="toolbar">
+        <p class="badge badge-warn">Active: <strong><%= m.override.mode === 'force_lock' ? '🔒 Force Lock' : '🔓 Force Unlock' %></strong> · Expires: <%= m.override.expiresHuman %></p>
+        <form action="/admin/overrides/<%= m.id %>/clear" method="post" class="inline-form">
+          <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+          <button type="submit" class="btn btn-secondary btn-sm">Clear Override</button>
+        </form>
+      </div>
     <% } else { %>
-      <p class="muted">No active override (automatic rule applies).</p>
+      <p class="muted small">No active override (automatic rule applies).</p>
     <% } %>
 
-    <form action="/admin/overrides" method="post" class="form-row override-form">
+    <form action="/admin/overrides" method="post" class="stack-form override-form">
       <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
       <input type="hidden" name="member_id" value="<%= m.id %>">
-      <div class="field">
-        <label>Mode
-          <select name="mode">
-            <option value="force_unlock">Force Unlock</option>
-            <option value="force_lock">Force Lock</option>
-          </select>
+
+      <div class="mode-toggle-group" role="radiogroup" aria-label="Override mode for <%= m.display_name %>">
+        <label class="mode-toggle-option">
+          <input type="radio" name="mode" value="force_unlock" class="visually-hidden"<% if (!m.override || m.override.mode !== 'force_lock') { %> checked<% } %>>
+          <span aria-hidden="true">🔓</span>
+          <span>Unlock</span>
+        </label>
+        <label class="mode-toggle-option">
+          <input type="radio" name="mode" value="force_lock" class="visually-hidden"<% if (m.override && m.override.mode === 'force_lock') { %> checked<% } %>>
+          <span aria-hidden="true">🔒</span>
+          <span>Lock</span>
         </label>
       </div>
-      <div class="field">
-        <label>Until time (optional)
-          <input type="time" name="expires_time">
-        </label>
+
+      <div class="override-quick-row">
+        <span class="muted small">Quick:</span>
+        <button type="submit" name="expires_minutes" value="15" class="btn btn-secondary btn-sm">15 min</button>
+        <button type="submit" name="expires_minutes" value="30" class="btn btn-secondary btn-sm">30 min</button>
+        <button type="submit" name="expires_minutes" value="60" class="btn btn-secondary btn-sm">1 hr</button>
+        <button type="submit" name="expires_minutes" value="120" class="btn btn-secondary btn-sm">2 hr</button>
       </div>
-      <button type="submit" class="btn btn-primary btn-sm">Apply Override</button>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="ov-time-<%= m.id %>">Or until time (blank = no expiry)</label>
+          <input type="time" id="ov-time-<%= m.id %>" name="expires_time">
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+      </div>
     </form>
   </div>
 <% } %>

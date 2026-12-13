@@ -6,6 +6,8 @@
 
 <% if (it.errorMsg) { %>
   <div class="alert alert-danger" role="alert">❌ <%= it.errorMsg %></div>
+<% } else if (it.pushMsg) { %>
+  <div class="alert alert-success" role="status">✅ <%= it.pushMsg %></div>
 <% } else if (it.flashMsg) { %>
   <div class="alert alert-success">✅ Saved (<%= it.flashMsg %>)</div>
 <% } %>
@@ -41,7 +43,21 @@
 
 <% for (const m of it.members) { %>
   <div class="card">
-    <h3><%= m.avatar_emoji %> <%= m.display_name %> (<code><%= m.username %></code>)</h3>
+    <div class="member-card-head">
+      <h3><%= m.avatar_emoji %> <%= m.display_name %> (<code><%= m.username %></code>)</h3>
+      <div class="actions-cell">
+        <span class="badge">🔔 <%= m.pushSubCount %> device<%= m.pushSubCount === 1 ? '' : 's' %></span>
+        <% if (m.lastPushTest) { %>
+          <% if (m.lastPushTest.response === 'yes') { %>
+            <span class="badge badge-success">Last test: ✅ Yes (<%= m.lastPushTest.respondedAtHuman || m.lastPushTest.sentAtHuman %>)</span>
+          <% } else if (m.lastPushTest.response === 'no') { %>
+            <span class="badge badge-danger">Last test: ❌ No (<%= m.lastPushTest.respondedAtHuman || m.lastPushTest.sentAtHuman %>)</span>
+          <% } else { %>
+            <span class="badge badge-warn">Last test: ⏳ Pending (<%= m.lastPushTest.sentAtHuman %>)</span>
+          <% } %>
+        <% } %>
+      </div>
+    </div>
     <form action="/admin/members/<%= m.id %>" method="post" class="stack-form">
       <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
       <div class="form-row">
@@ -81,6 +97,10 @@
           <button type="submit" class="btn btn-danger btn-sm">Clear Lockout (<%= m.failed_logins %> fails)</button>
         </form>
       <% } %>
+      <form action="/admin/members/<%= m.id %>/test-push" method="post" class="inline-form">
+        <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+        <button type="submit" class="btn btn-secondary btn-sm" <%= !it.pushConfigured || m.pushSubCount === 0 ? 'disabled' : '' %>>🔔 Send Test Push</button>
+      </form>
     </div>
   </div>
 <% } %>

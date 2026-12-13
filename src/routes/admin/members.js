@@ -5,18 +5,86 @@ import {
   validatePasswordForRole,
 } from '../../services/auth.js';
 import { logEvent } from '../../services/events.js';
-import { requireParent } from '../helpers.js';
+import { sendTestPush } from '../../services/notifications.js';
+import { buildMemberSummary, formatDueHuman, requireParent } from '../helpers.js';
 
-export function registerAdminMembersRoutes(app, { db, clock }) {
+export function registerAdminMembersRoutes(app, { db, clock, pushService }) {
+  // No-JS fallback for member-switcher dropdown
+  app.get('/admin/members/chores', { preHandler: requireParent }, async (request, reply) => {
+    const memberId = Number(request.query?.member_id);
+    if (!memberId) return reply.redirect('/admin');
+    return reply.redirect(`/admin/members/${memberId}/chores`);
+  });
+
+  // Dedicated per-member chores view for parents
+  app.get('/admin/members/:id/chores', { preHandler: requireParent }, async (request, reply) => {
+    const targetId = Number(request.params.id);
+    const targetMember = db.prepare('SELECT * FROM members WHERE id = ?').get(targetId);
+    if (!targetMember) {
+      return reply.code(404).view('error.eta', {
+        title: 'Member Not Found',
+        message: 'That family member was not found.',
+        statusCode: 404,
+      });
+    }
+
+    const allMembers = db
+      .prepare(
+        'SELECT id, display_name, avatar_emoji, role FROM members ORDER BY role ASC, sort_order ASC, id ASC'
+      )
+      .all();
+    const summary = buildMemberSummary(db, clock, targetMember);
+    const lockRow = db.prepare('SELECT * FROM lock_state WHERE member_id = ?').get(targetMember.id);
+
+    return reply.view('admin/member-chores.eta', {
+      title: `${targetMember.display_name} — Chores`,
+      targetMember,
+      allMembers,
+      summary,
+      lastResult: lockRow?.last_result || null,
+      lastSentAt: lockRow?.last_sent_at
+        ? formatDueHuman(lockRow.last_sent_at, clock.tz, clock.now())
+        : null,
+    });
+  });
+
   app.get('/admin/members', { preHandler: requireParent }, async (request, reply) => {
-    const members = db
+    const rawMembers = db
       .prepare('SELECT * FROM members ORDER BY role ASC, sort_order ASC, id ASC')
       .all();
+
+    const subCountRows = db
+      .prepare('SELECT member_id, COUNT(*) AS cnt FROM push_subscriptions GROUP BY member_id')
+      .all();
+    const subCountMap = new Map(subCountRows.map((r) => [r.member_id, r.cnt]));
+
+    const testRows = db.prepare('SELECT * FROM push_test_logs ORDER BY id DESC').all();
+    const latestTestMap = new Map();
+    for (const row of testRows) {
+      if (!latestTestMap.has(row.member_id)) {
+        latestTestMap.set(row.member_id, {
+          ...row,
+          sentAtHuman: formatDueHuman(row.sent_at, clock.tz, clock.now()),
+          respondedAtHuman: row.responded_at
+            ? formatDueHuman(row.responded_at, clock.tz, clock.now())
+            : null,
+        });
+      }
+    }
+
+    const members = rawMembers.map((m) => ({
+      ...m,
+      pushSubCount: subCountMap.get(m.id) || 0,
+      lastPushTest: latestTestMap.get(m.id) || null,
+    }));
+
     return reply.view('admin/members.eta', {
       title: 'Family Members',
       members,
+      pushConfigured: Boolean(pushService?.isConfigured()),
       errorMsg: request.query?.err ? String(request.query.err) : null,
       flashMsg: request.query?.msg ? String(request.query.msg) : null,
+      pushMsg: request.query?.push_msg ? String(request.query.push_msg) : null,
     });
   });
 
@@ -171,6 +239,29 @@ export function registerAdminMembersRoutes(app, { db, clock }) {
         memberId: id,
       });
       return reply.redirect('/admin/members?msg=unlocked');
+    }
+  );
+
+  app.post(
+    '/admin/members/:id/test-push',
+    { preHandler: requireParent, preValidation: app.csrfProtection },
+    async (request, reply) => {
+      const id = Number(request.params.id);
+      const targetMember = db.prepare('SELECT * FROM members WHERE id = ?').get(id);
+      if (!targetMember) {
+        return reply.redirect('/admin/members?err=Member+not+found');
+      }
+
+      const res = await sendTestPush(db, clock, pushService, {
+        targetMember,
+        actorMember: request.member,
+      });
+      if (!res.ok) {
+        return reply.redirect(`/admin/members?err=${encodeURIComponent(res.error)}`);
+      }
+      return reply.redirect(
+        `/admin/members?push_msg=${encodeURIComponent(`Test push sent to ${targetMember.display_name} (${res.sent} device${res.sent === 1 ? '' : 's'})`)}`
+      );
     }
   );
 }

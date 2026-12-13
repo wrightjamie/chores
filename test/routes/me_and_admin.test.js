@@ -80,10 +80,57 @@ describe('/me, /admin, and /healthz routes', () => {
     expect(adminRes.body).not.toContain('&quot;page&quot;');
     expect(adminRes.body).toContain('id="admin-settings-menu"');
     expect(adminRes.body).toContain('Until next Monday');
-    expect(adminRes.body).toContain('View chores');
-    expect(adminRes.body).toContain('Empty &amp; fill the dishwasher');
+    expect(adminRes.body).toContain('✈️');
+    expect(adminRes.body).toContain(`/admin/members/${son.id}/chores`);
     expect(adminRes.body).not.toContain('name="warning_minutes"');
     expect(adminRes.body).not.toContain('name="deadline_mode"');
+
+    // Overrides page renders lock/unlock radio toggles and quick duration buttons
+    const overridesGet = await ctx.app.inject({
+      method: 'GET',
+      url: '/admin/overrides',
+      headers: { cookie: dadCookie2 },
+    });
+    expect(overridesGet.statusCode).toBe(200);
+    expect(overridesGet.body).toContain('type="radio"');
+    expect(overridesGet.body).toContain('value="30"');
+
+    const overridePost = await ctx.app.inject({
+      method: 'POST',
+      url: '/admin/overrides',
+      headers: { cookie: dadCookie2 },
+      payload: {
+        _csrf: dadCsrf,
+        member_id: String(son.id),
+        mode: 'force_unlock',
+        expires_minutes: '30',
+      },
+    });
+    expect(overridePost.statusCode).toBe(302);
+    const activeOverride = ctx.db
+      .prepare('SELECT * FROM overrides WHERE member_id = ?')
+      .get(son.id);
+    expect(activeOverride.mode).toBe('force_unlock');
+    expect(activeOverride.expires_at).toBeTruthy();
+
+    // Dedicated per-member chores page for parents + member switcher dropdown
+    const sonChoresPage = await ctx.app.inject({
+      method: 'GET',
+      url: `/admin/members/${son.id}/chores`,
+      headers: { cookie: dadCookie2 },
+    });
+    expect(sonChoresPage.statusCode).toBe(200);
+    expect(sonChoresPage.body).toContain('Son’s Chores');
+    expect(sonChoresPage.body).toContain('data-member-switcher');
+    expect(sonChoresPage.body).toContain('Empty &amp; fill the dishwasher');
+
+    // Child cannot access /admin/members/:id/chores
+    const childForbidden = await ctx.app.inject({
+      method: 'GET',
+      url: `/admin/members/${son.id}/chores`,
+      headers: { cookie: sonCookie2 },
+    });
+    expect(childForbidden.statusCode).toBe(403);
 
     const shRes = await ctx.app.inject({
       method: 'POST',

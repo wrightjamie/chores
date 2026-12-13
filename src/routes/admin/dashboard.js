@@ -18,12 +18,16 @@ import {
   swapWeeklyRota,
 } from '../../services/occurrences.js';
 import {
-  buildMemberSummary,
   formatDateHuman,
   formatDueHuman,
   getActiveHolidaysSummary,
   requireParent,
 } from '../helpers.js';
+
+function safeReturnTo(raw, fallback = '/admin') {
+  const val = String(raw || '').trim();
+  return val.startsWith('/') && !val.startsWith('//') ? val : fallback;
+}
 
 function formatTriggerSummary(t) {
   const warnPart = t.warning_minutes > 0 ? `${t.warning_minutes} min warning` : 'No warning';
@@ -52,20 +56,11 @@ function buildAdminDashboardData(db, clock) {
     const occs = db.prepare('SELECT * FROM occurrences WHERE member_id = ?').all(m.id);
     const override = db.prepare('SELECT * FROM overrides WHERE member_id = ?').get(m.id);
     const computed = computeMemberLockState({ member: m, occurrences: occs, override, nowIso });
-    const summary = buildMemberSummary(db, clock, m);
-    const chores = [
-      ...summary.overdue.map((o) => ({ ...o, bucket: 'overdue' })),
-      ...summary.dueToday.map((o) => ({ ...o, bucket: 'today' })),
-      ...summary.waitingCheck.map((o) => ({ ...o, bucket: 'pending' })),
-      ...summary.thisWeek.map((o) => ({ ...o, bucket: 'week' })),
-      ...summary.doneToday.map((o) => ({ ...o, bucket: 'done' })),
-    ];
     const ls = lockStateMap.get(m.id);
     const isLockedOut = Boolean(m.locked_until && m.locked_until > nowIso);
     return {
       ...m,
       computed,
-      chores,
       lastSentAt: ls?.last_sent_at ? formatDueHuman(ls.last_sent_at, clock.tz, nowDt) : null,
       lastResult: ls?.last_result || null,
       override:
@@ -181,7 +176,7 @@ export function registerAdminDashboardRoutes(
         pushService,
         lockSyncFn,
       });
-      return reply.redirect('/admin');
+      return reply.redirect(safeReturnTo(request.body?.return_to));
     }
   );
 
@@ -196,7 +191,7 @@ export function registerAdminDashboardRoutes(
         pushService,
         lockSyncFn,
       });
-      return reply.redirect('/admin');
+      return reply.redirect(safeReturnTo(request.body?.return_to));
     }
   );
 
@@ -211,7 +206,7 @@ export function registerAdminDashboardRoutes(
         pushService,
         lockSyncFn,
       });
-      return reply.redirect('/admin');
+      return reply.redirect(safeReturnTo(request.body?.return_to));
     }
   );
 
@@ -224,7 +219,7 @@ export function registerAdminDashboardRoutes(
         parentMember: request.member,
         lockSyncFn,
       });
-      return reply.redirect('/admin');
+      return reply.redirect(safeReturnTo(request.body?.return_to));
     }
   );
 

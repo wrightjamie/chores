@@ -2,7 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { createClock } from '../../src/clock.js';
 import { openDatabase } from '../../src/db/index.js';
 import { createPushService } from '../../src/services/push.js';
-import { processDueNotifications } from '../../src/services/notifications.js';
+import {
+  processDueNotifications,
+  recordTestPushResponse,
+  sendTestPush,
+} from '../../src/services/notifications.js';
 
 describe('push & notifications service', () => {
   it('deletes 404/410 subscriptions and respects school_hours + school_holiday override', async () => {
@@ -67,6 +71,146 @@ describe('push & notifications service', () => {
     await pushService.sendPushToMember(son.id, { title: 'Test' });
     const remaining = db.prepare('SELECT * FROM push_subscriptions').all();
     expect(remaining).toHaveLength(0);
+
+    db.close();
+  });
+
+  it('sends test push with Yes/No actions and records response idempotently', async () => {
+    const clock = createClock({ fixed: '2026-12-14T18:00:00' });
+    const db = openDatabase(':memory:', { tz: clock.tz, now: clock.now() });
+
+    db.prepare(
+      `INSERT INTO members (username, display_name, role, password_hash, created_at)
+       VALUES ('dad', 'Dad', 'parent', 'hash', ?)`
+    ).run(clock.nowIso());
+    db.prepare(
+      `INSERT INTO members (username, display_name, role, password_hash, created_at)
+       VALUES ('son', 'Son', 'child', 'hash', ?)`
+    ).run(clock.nowIso());
+
+    const dad = db.prepare("SELECT * FROM members WHERE username = 'dad'").get();
+    const son = db.prepare("SELECT * FROM members WHERE username = 'son'").get();
+
+    // 1. Unconfigured pushService
+    const unconfiguredPush = createPushService(db, clock);
+    const unconfRes = await sendTestPush(db, clock, unconfiguredPush, {
+      targetMember: son,
+      actorMember: dad,
+    });
+    expect(unconfRes.ok).toBe(false);
+    expect(unconfRes.reason).toBe('not_configured');
+
+    // 2. Configured pushService with no subscriptions
+    const sent = [];
+    let fail410 = false;
+    const pushService = createPushService(db, clock, {
+      sender: async (sub, payloadStr) => {
+        if (fail410) {
+          const err = new Error('Gone');
+          err.statusCode = 410;
+          throw err;
+        }
+        sent.push({ endpoint: sub.endpoint, payload: JSON.parse(payloadStr) });
+      },
+    });
+
+    const noSubRes = await sendTestPush(db, clock, pushService, {
+      targetMember: son,
+      actorMember: dad,
+    });
+    expect(noSubRes.ok).toBe(false);
+    expect(noSubRes.reason).toBe('no_subscriptions');
+    expect(db.prepare('SELECT COUNT(*) AS cnt FROM push_test_logs').get().cnt).toBe(0);
+
+    // 3. Expired subscription (410) cleans up subscription and placeholder log row
+    pushService.saveSubscription(son.id, {
+      endpoint: 'https://push.example/expired',
+      keys: { p256dh: 'p256', auth: 'auth' },
+    });
+    fail410 = true;
+    const expiredRes = await sendTestPush(db, clock, pushService, {
+      targetMember: son,
+      actorMember: dad,
+    });
+    expect(expiredRes.ok).toBe(false);
+    expect(expiredRes.reason).toBe('subscriptions_expired');
+    expect(expiredRes.deleted).toBe(1);
+    expect(db.prepare('SELECT COUNT(*) AS cnt FROM push_test_logs').get().cnt).toBe(0);
+
+    // 4. Successful send creates log row, audit event, and Yes/No payload actions
+    fail410 = false;
+    pushService.saveSubscription(son.id, {
+      endpoint: 'https://push.example/sub-ok',
+      keys: { p256dh: 'p256', auth: 'auth' },
+    });
+
+    const okRes = await sendTestPush(db, clock, pushService, {
+      targetMember: son,
+      actorMember: dad,
+    });
+    expect(okRes.ok).toBe(true);
+    expect(okRes.sent).toBe(1);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].payload.actions).toEqual([
+      { action: 'test_yes', title: '✅ Yes' },
+      { action: 'test_no', title: '❌ No' },
+    ]);
+    expect(sent[0].payload.data.testPushId).toBe(okRes.testPushId);
+    expect(sent[0].payload.data.url).toBe(`/me?test_push=${okRes.testPushId}`);
+
+    const sentEvent = db.prepare("SELECT * FROM events WHERE type = 'push_test_sent'").get();
+    expect(sentEvent).toBeTruthy();
+
+    // 5. Validation & authorization checks on recordTestPushResponse
+    expect(
+      recordTestPushResponse(db, clock, {
+        testPushId: okRes.testPushId,
+        actorMember: son,
+        response: 'maybe',
+      }).statusCode
+    ).toBe(400);
+
+    expect(
+      recordTestPushResponse(db, clock, {
+        testPushId: 9999,
+        actorMember: son,
+        response: 'yes',
+      }).statusCode
+    ).toBe(404);
+
+    expect(
+      recordTestPushResponse(db, clock, {
+        testPushId: okRes.testPushId,
+        actorMember: dad,
+        response: 'yes',
+      }).statusCode
+    ).toBe(403);
+
+    // 6. First response is recorded; second call preserves first response
+    const firstResp = recordTestPushResponse(db, clock, {
+      testPushId: okRes.testPushId,
+      actorMember: son,
+      response: 'yes',
+      via: 'notification',
+    });
+    expect(firstResp.ok).toBe(true);
+    expect(firstResp.alreadyRecorded).toBe(false);
+    expect(firstResp.record.response).toBe('yes');
+    expect(firstResp.record.responded_via).toBe('notification');
+
+    const secondResp = recordTestPushResponse(db, clock, {
+      testPushId: okRes.testPushId,
+      actorMember: son,
+      response: 'no',
+      via: 'app',
+    });
+    expect(secondResp.ok).toBe(true);
+    expect(secondResp.alreadyRecorded).toBe(true);
+    expect(secondResp.record.response).toBe('yes');
+    expect(secondResp.record.responded_via).toBe('notification');
+
+    const respEvent = db.prepare("SELECT * FROM events WHERE type = 'push_test_responded'").get();
+    expect(respEvent).toBeTruthy();
 
     db.close();
   });

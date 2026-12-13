@@ -1,8 +1,9 @@
 import { getJsonSetting, getSetting, setSetting } from '../../db/index.js';
 import { logEvent } from '../../services/events.js';
-import { requireParent } from '../helpers.js';
+import { sendTestPush } from '../../services/notifications.js';
+import { formatDueHuman, requireParent } from '../helpers.js';
 
-export function registerAdminSettingsRoutes(app, { db, clock }) {
+export function registerAdminSettingsRoutes(app, { db, clock, pushService }) {
   app.get('/admin/settings', { preHandler: requireParent }, async (request, reply) => {
     const quietHours = getJsonSetting(db, 'quiet_hours', { start: '21:00', end: '06:30' });
     const schoolHours = getJsonSetting(db, 'school_hours', {
@@ -13,6 +14,39 @@ export function registerAdminSettingsRoutes(app, { db, clock }) {
     const rotaAnchorMonday = getSetting(db, 'rota_anchor_monday', '');
     const rotaOffset = getSetting(db, 'rota_offset', '0');
 
+    const rawMembers = db
+      .prepare(
+        'SELECT id, display_name, avatar_emoji, role FROM members ORDER BY role ASC, sort_order ASC, id ASC'
+      )
+      .all();
+    const subCountRows = db
+      .prepare('SELECT member_id, COUNT(*) AS cnt FROM push_subscriptions GROUP BY member_id')
+      .all();
+    const subCountMap = new Map(subCountRows.map((r) => [r.member_id, r.cnt]));
+    const members = rawMembers.map((m) => ({
+      ...m,
+      pushSubCount: subCountMap.get(m.id) || 0,
+    }));
+
+    const pushTests = db
+      .prepare(
+        `SELECT p.*, r.display_name AS recipient_name, r.avatar_emoji AS recipient_emoji,
+                s.display_name AS sender_name
+         FROM push_test_logs p
+         JOIN members r ON r.id = p.member_id
+         LEFT JOIN members s ON s.id = p.sent_by_member_id
+         ORDER BY p.id DESC
+         LIMIT 20`
+      )
+      .all()
+      .map((row) => ({
+        ...row,
+        sentAtHuman: formatDueHuman(row.sent_at, clock.tz, clock.now()),
+        respondedAtHuman: row.responded_at
+          ? formatDueHuman(row.responded_at, clock.tz, clock.now())
+          : null,
+      }));
+
     return reply.view('admin/settings.eta', {
       title: 'Settings',
       quietHours,
@@ -20,6 +54,11 @@ export function registerAdminSettingsRoutes(app, { db, clock }) {
       rotaAnchorMonday,
       rotaOffset,
       saved: request.query?.saved === '1',
+      pushConfigured: Boolean(pushService?.isConfigured()),
+      members,
+      pushTests,
+      pushMsg: request.query?.push_msg ? String(request.query.push_msg) : null,
+      pushErr: request.query?.push_err ? String(request.query.push_err) : null,
     });
   });
 
@@ -57,6 +96,29 @@ export function registerAdminSettingsRoutes(app, { db, clock }) {
         type: 'settings_updated',
       });
       return reply.redirect('/admin/settings?saved=1');
+    }
+  );
+
+  app.post(
+    '/admin/settings/test-push',
+    { preHandler: requireParent, preValidation: app.csrfProtection },
+    async (request, reply) => {
+      const targetId = Number(request.body?.member_id) || request.member.id;
+      const targetMember = db.prepare('SELECT * FROM members WHERE id = ?').get(targetId);
+      if (!targetMember) {
+        return reply.redirect('/admin/settings?push_err=Member+not+found');
+      }
+
+      const res = await sendTestPush(db, clock, pushService, {
+        targetMember,
+        actorMember: request.member,
+      });
+      if (!res.ok) {
+        return reply.redirect(`/admin/settings?push_err=${encodeURIComponent(res.error)}`);
+      }
+      return reply.redirect(
+        `/admin/settings?push_msg=${encodeURIComponent(`Test push sent to ${targetMember.display_name} (${res.sent} device${res.sent === 1 ? '' : 's'}).`)}`
+      );
     }
   );
 }

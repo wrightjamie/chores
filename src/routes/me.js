@@ -1,3 +1,4 @@
+import { recordTestPushResponse, sendTestPush } from '../services/notifications.js';
 import { completeOccurrence, undoOccurrence } from '../services/occurrences.js';
 import { buildMemberSummary, formatDueHuman, requireAuth } from './helpers.js';
 
@@ -11,14 +12,90 @@ export function registerMeRoutes(app, { db, clock, pushService, lockSyncFn }) {
         .get(request.member.id)
     );
 
+    const requestedTestId = request.query?.test_push ? Number(request.query.test_push) : null;
+    let pendingTestRow = null;
+    let pushMsg = request.query?.push_msg ? String(request.query.push_msg) : null;
+
+    if (Number.isInteger(requestedTestId) && requestedTestId > 0) {
+      const row = db
+        .prepare('SELECT * FROM push_test_logs WHERE id = ? AND member_id = ?')
+        .get(requestedTestId, request.member.id);
+      if (row && row.response === null) {
+        pendingTestRow = row;
+      } else if (row && row.response !== null && !pushMsg) {
+        pushMsg = `Response already recorded (${row.response === 'yes' ? 'Yes' : 'No'}).`;
+      }
+    } else {
+      const cutoffIso = clock.now().minus({ hours: 24 }).toUTC().toISO();
+      pendingTestRow = db
+        .prepare(
+          `SELECT * FROM push_test_logs
+           WHERE member_id = ? AND response IS NULL AND sent_at >= ?
+           ORDER BY id DESC LIMIT 1`
+        )
+        .get(request.member.id, cutoffIso);
+    }
+
+    const pendingTestPush = pendingTestRow
+      ? {
+          ...pendingTestRow,
+          sentAtHuman: formatDueHuman(pendingTestRow.sent_at, clock.tz, clock.now()),
+        }
+      : null;
+
     return reply.view('me.eta', {
       title: `${request.member.display_name} — Chores`,
       summary,
       hasPushSub,
+      pushConfigured: Boolean(pushService?.isConfigured()),
+      pendingTestPush,
+      pushMsg,
+      pushErr: request.query?.push_err ? String(request.query.push_err) : null,
       undoId: request.query?.undo ? Number(request.query.undo) : null,
       flashMsg: request.query?.msg ? String(request.query.msg) : null,
     });
   });
+
+  // POST /me/push/test — send a test push to the signed-in member's devices
+  app.post(
+    '/me/push/test',
+    { preHandler: requireAuth, preValidation: app.csrfProtection },
+    async (request, reply) => {
+      const res = await sendTestPush(db, clock, pushService, {
+        targetMember: request.member,
+        actorMember: request.member,
+      });
+      if (!res.ok) {
+        return reply.redirect(`/me?push_err=${encodeURIComponent(res.error)}`);
+      }
+      return reply.redirect(
+        `/me?push_msg=${encodeURIComponent(`Test push sent to ${res.sent} device${res.sent === 1 ? '' : 's'}.`)}`
+      );
+    }
+  );
+
+  // POST /me/push/tests/:id/respond — in-app fallback for Yes/No confirmation
+  app.post(
+    '/me/push/tests/:id/respond',
+    { preHandler: requireAuth, preValidation: app.csrfProtection },
+    async (request, reply) => {
+      const response = String(request.body?.response || '');
+      const res = recordTestPushResponse(db, clock, {
+        testPushId: Number(request.params.id),
+        actorMember: request.member,
+        response,
+        via: 'app',
+      });
+      if (!res.ok) {
+        return reply.redirect(`/me?push_err=${encodeURIComponent(res.error)}`);
+      }
+      const label = res.record.response === 'yes' ? 'Yes' : 'No';
+      const msg = res.alreadyRecorded
+        ? `Response already recorded (${label}).`
+        : `Test notification response recorded (${label}).`;
+      return reply.redirect(`/me?push_msg=${encodeURIComponent(msg)}`);
+    }
+  );
 
   // GET /me/summary.json — polled every 20s while page is visible
   app.get('/me/summary.json', { preHandler: requireAuth }, async (request, reply) => {

@@ -285,49 +285,194 @@
     }
   });
 
-  // 7. Web Push Subscribe
-  const pushBtn = document.getElementById('enable-push-btn');
-  if (pushBtn && 'Notification' in window && 'serviceWorker' in navigator) {
-    if (Notification.permission === 'granted') {
+  // 7. Web Push Subscribe (per-device), Test Push Dismissal, & PWA Install Banner
+  const isStandalone = () =>
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true;
+
+  const isIos = () =>
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  const decodeVapidKey = (vapidKey) => {
+    const padding = '='.repeat((4 - (vapidKey.length % 4)) % 4);
+    const base64 = (vapidKey + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = atob(base64);
+    const appServerKey = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; i += 1) {
+      appServerKey[i] = rawData.charCodeAt(i);
+    }
+    return appServerKey;
+  };
+
+  const pushBanners = document.querySelectorAll('[data-push-banner]');
+  if (pushBanners.length > 0) {
+    const pushSupported =
+      'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
+
+    for (const banner of pushBanners) {
+      const btn = banner.querySelector('[data-enable-push]');
+      const statusEl = banner.nextElementSibling?.matches('[data-push-status]')
+        ? banner.nextElementSibling
+        : null;
+      const setStatus = (msg) => {
+        if (!statusEl) return;
+        statusEl.textContent = msg || '';
+        if (msg) statusEl.removeAttribute('hidden');
+        else statusEl.setAttribute('hidden', '');
+      };
+
+      if (!pushSupported) {
+        if (isIos() && !isStandalone()) {
+          banner.removeAttribute('hidden');
+          btn?.addEventListener('click', () => {
+            setStatus(
+              'On iPhone/iPad, tap Share → Add to Home Screen, then open Chores from your Home Screen to enable notifications.'
+            );
+          });
+        } else {
+          banner.setAttribute('hidden', '');
+        }
+        continue;
+      }
+
+      const hasServerSub = banner.getAttribute('data-has-server-sub') === 'true';
       navigator.serviceWorker.ready
         .then((reg) => reg.pushManager.getSubscription())
         .then((sub) => {
-          if (sub) {
-            document.getElementById('push-banner')?.setAttribute('hidden', '');
-            document.getElementById('push-test-bar')?.removeAttribute('hidden');
+          if (sub && Notification.permission === 'granted' && hasServerSub) {
+            banner.setAttribute('hidden', '');
+            document.querySelector('[data-push-test-bar]')?.removeAttribute('hidden');
+          } else {
+            banner.removeAttribute('hidden');
+            if (Notification.permission === 'denied') {
+              setStatus('Notifications are blocked in your browser settings for this site.');
+            }
           }
         })
         .catch(() => {});
+
+      btn?.addEventListener('click', async () => {
+        btn.disabled = true;
+        setStatus('');
+        try {
+          const perm = await Notification.requestPermission();
+          if (perm !== 'granted') {
+            setStatus(
+              perm === 'denied'
+                ? 'Notifications are blocked in your browser settings for this site.'
+                : 'Notification permission was dismissed.'
+            );
+            btn.disabled = false;
+            return;
+          }
+
+          const vapidKey = btn.getAttribute('data-vapid');
+          if (!vapidKey) {
+            setStatus('VAPID public key is not configured.');
+            btn.disabled = false;
+            return;
+          }
+
+          const reg = await navigator.serviceWorker.ready;
+          let sub = await reg.pushManager.getSubscription();
+          if (!sub) {
+            sub = await reg.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: decodeVapidKey(vapidKey),
+            });
+          }
+
+          const res = await fetch('/api/push/subscribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(sub.toJSON()),
+          });
+          if (!res.ok) {
+            setStatus('Failed to save push subscription on the server. Please try again.');
+            btn.disabled = false;
+            return;
+          }
+
+          if (banner.getAttribute('data-reload-on-subscribe') === 'true') {
+            window.location.href = '/admin/settings?push_msg=Notifications+enabled+on+this+device.';
+            return;
+          }
+          banner.setAttribute('hidden', '');
+          document.querySelector('[data-push-test-bar]')?.removeAttribute('hidden');
+          setStatus('✅ Notifications enabled on this device.');
+        } catch {
+          setStatus('Could not enable notifications on this device.');
+          btn.disabled = false;
+        }
+      });
+    }
+  }
+
+  document.addEventListener('submit', (e) => {
+    const respondForm = e.target.closest('[data-test-push-respond]');
+    if (!respondForm || !('serviceWorker' in navigator)) return;
+    const testId = respondForm.getAttribute('data-test-push-respond');
+    if (!testId) return;
+    navigator.serviceWorker.ready
+      .then((reg) => reg.getNotifications?.({ tag: `test-push-${testId}` }))
+      .then((list) => list?.forEach((n) => n.close()))
+      .catch(() => {});
+  });
+
+  const installBanner = document.getElementById('install-banner');
+  const installBtn = document.getElementById('install-app-btn');
+  const installDismissBtn = document.getElementById('install-dismiss-btn');
+  const installTextEl = installBanner?.querySelector('[data-install-text]');
+  const INSTALL_DISMISSED_KEY = 'chores_install_dismissed';
+
+  if (installBanner && installDismissBtn) {
+    let dismissed = false;
+    try {
+      dismissed = localStorage.getItem(INSTALL_DISMISSED_KEY) === '1';
+    } catch {
+      dismissed = false;
     }
 
-    pushBtn.addEventListener('click', async () => {
-      const perm = await Notification.requestPermission();
-      if (perm !== 'granted') return;
-      const vapidKey = pushBtn.getAttribute('data-vapid');
-      if (!vapidKey) return;
+    let deferredPrompt = null;
+    if (!isStandalone() && !dismissed) {
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredPrompt = e;
+        installBtn?.removeAttribute('hidden');
+        installBanner.removeAttribute('hidden');
+      });
 
-      const padding = '='.repeat((4 - (vapidKey.length % 4)) % 4);
-      const base64 = (vapidKey + padding).replace(/-/g, '+').replace(/_/g, '/');
-      const rawData = atob(base64);
-      const appServerKey = new Uint8Array(rawData.length);
-      for (let i = 0; i < rawData.length; i += 1) {
-        appServerKey[i] = rawData.charCodeAt(i);
+      installBtn?.addEventListener('click', async () => {
+        if (!deferredPrompt) return;
+        deferredPrompt.prompt();
+        const choice = await deferredPrompt.userChoice.catch(() => null);
+        if (choice?.outcome === 'accepted') {
+          installBanner.setAttribute('hidden', '');
+        }
+        deferredPrompt = null;
+      });
+
+      window.addEventListener('appinstalled', () => {
+        installBanner.setAttribute('hidden', '');
+        deferredPrompt = null;
+      });
+
+      if (isIos()) {
+        if (installTextEl) {
+          installTextEl.textContent =
+            '📲 Install Chores: tap Share → Add to Home Screen, then open it from your Home Screen for push notifications.';
+        }
+        installBanner.removeAttribute('hidden');
       }
+    }
 
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: appServerKey,
-      });
-
-      const res = await fetch('/api/push/subscribe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(sub.toJSON()),
-      });
-      if (res.ok) {
-        document.getElementById('push-banner')?.setAttribute('hidden', '');
-        document.getElementById('push-test-bar')?.removeAttribute('hidden');
+    installDismissBtn.addEventListener('click', () => {
+      installBanner.setAttribute('hidden', '');
+      try {
+        localStorage.setItem(INSTALL_DISMISSED_KEY, '1');
+      } catch {
+        // ignore storage errors
       }
     });
   }

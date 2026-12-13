@@ -113,6 +113,15 @@
   </header>
 
   <main class="container">
+    <% if (it.member) { %>
+      <div id="install-banner" class="install-banner" role="region" aria-label="Install app" hidden>
+        <span data-install-text>📲 Install Chores on your device for quick access and notifications.</span>
+        <div class="actions-cell">
+          <button type="button" class="btn btn-primary btn-sm" id="install-app-btn" hidden>Install app</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="install-dismiss-btn">Dismiss</button>
+        </div>
+      </div>
+    <% } %>
     <%~ it.body %>
   </main>
 

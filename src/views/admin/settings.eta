@@ -63,6 +63,27 @@
     <div class="alert alert-warn"><span>⚠️ <code>VAPID_PUBLIC_KEY</code> and <code>VAPID_PRIVATE_KEY</code> are not configured. Set them in your environment to send push notifications.</span></div>
   <% } %>
 
+  <% if (it.vapidPublicKey) { %>
+    <div
+      class="push-banner"
+      data-push-banner
+      data-has-server-sub="<%= it.hasPushSub ? 'true' : 'false' %>"
+      data-reload-on-subscribe="true"
+      <%= it.hasPushSub ? 'hidden' : '' %>
+    >
+      <span>This device is not subscribed to push notifications yet.</span>
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm"
+        data-enable-push
+        data-vapid="<%= it.vapidPublicKey %>"
+      >
+        🔔 Enable on this device
+      </button>
+    </div>
+    <p class="muted small push-status" data-push-status role="status" aria-live="polite" hidden></p>
+  <% } %>
+
   <form action="/admin/settings/test-push" method="post" class="stack-form">
     <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
     <div class="form-row">

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect, afterEach } from 'vitest';
 import { createTestContext } from './test_app_helper.js';
 
@@ -77,6 +79,8 @@ describe('push test trigger & Yes/No acknowledgement routes', () => {
     expect(meRes.statusCode).toBe(200);
     expect(meRes.body).toContain('Send test push');
     expect(meRes.body).toContain(`/me/push/tests/${firstTestId}/respond`);
+    expect(meRes.body).toContain(`data-test-push-respond="${firstTestId}"`);
+    expect(meRes.body).toContain('id="install-banner"');
 
     const appRespondRes = await ctx.app.inject({
       method: 'POST',
@@ -168,5 +172,10 @@ describe('push test trigger & Yes/No acknowledgement routes', () => {
     expect(settingsGet.body).toContain('✅ Yes');
     expect(settingsGet.body).toContain('❌ No');
     expect(settingsGet.body).toContain('⏳ Pending');
+
+    // Service worker closes test notifications on response rather than spawning a lingering notification
+    const swSource = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
+    expect(swSource).toContain('getNotifications({ tag: `test-push-${payloadData.testPushId}` })');
+    expect(swSource).not.toContain('Response recorded:');
   });
 });

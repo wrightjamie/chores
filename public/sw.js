@@ -119,14 +119,11 @@ self.addEventListener('notificationclick', (event) => {
             );
           }
           if (res.ok) {
-            return self.registration.showNotification(
-              `Response recorded: ${responseVal === 'yes' ? '✅ Yes' : '❌ No'}`,
-              {
-                body: 'Your test notification response has been saved.',
-                icon: '/icons/icon-192.png',
-                tag: `ack-test-push-${payloadData.testPushId}`,
-              }
-            );
+            return self.registration
+              .getNotifications({ tag: `test-push-${payloadData.testPushId}` })
+              .then((notifications) => {
+                for (const n of notifications) n.close();
+              });
           }
           return self.clients.openWindow(payloadData.url || '/me');
         })

@@ -32,16 +32,23 @@
   </div>
 
   <% if (it.vapidPublicKey) { %>
-    <div class="push-banner" id="push-banner" <%= it.hasPushSub ? 'hidden' : '' %>>
+    <div
+      class="push-banner"
+      id="push-banner"
+      data-push-banner
+      data-has-server-sub="<%= it.hasPushSub ? 'true' : 'false' %>"
+      <%= it.hasPushSub ? 'hidden' : '' %>
+    >
       <span>Get reminders and instant alerts on this device.</span>
-      <button type="button" class="btn btn-secondary" id="enable-push-btn" data-vapid="<%= it.vapidPublicKey %>">
+      <button type="button" class="btn btn-secondary" id="enable-push-btn" data-enable-push data-vapid="<%= it.vapidPublicKey %>">
         🔔 Turn on notifications
       </button>
     </div>
+    <p class="muted small push-status" data-push-status role="status" aria-live="polite" hidden></p>
   <% } %>
 
   <% if (it.pushConfigured) { %>
-    <div class="push-test-bar" id="push-test-bar" <%= it.hasPushSub ? '' : 'hidden' %>>
+    <div class="push-test-bar" id="push-test-bar" data-push-test-bar <%= it.hasPushSub ? '' : 'hidden' %>>
       <span class="muted small">🔔 Push notifications enabled</span>
       <form action="/me/push/test" method="post" class="inline-form">
         <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
@@ -60,12 +67,12 @@
     <div class="alert alert-info" role="region" aria-label="Test notification confirmation">
       <span>🔔 Test notification sent <%= it.pendingTestPush.sentAtHuman %> — did you receive it?</span>
       <div class="actions-cell">
-        <form action="/me/push/tests/<%= it.pendingTestPush.id %>/respond" method="post" class="inline-form">
+        <form action="/me/push/tests/<%= it.pendingTestPush.id %>/respond" method="post" class="inline-form" data-test-push-respond="<%= it.pendingTestPush.id %>">
           <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
           <input type="hidden" name="response" value="yes">
           <button type="submit" class="btn btn-primary btn-sm">✅ Yes</button>
         </form>
-        <form action="/me/push/tests/<%= it.pendingTestPush.id %>/respond" method="post" class="inline-form">
+        <form action="/me/push/tests/<%= it.pendingTestPush.id %>/respond" method="post" class="inline-form" data-test-push-respond="<%= it.pendingTestPush.id %>">
           <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
           <input type="hidden" name="response" value="no">
           <button type="submit" class="btn btn-secondary btn-sm">❌ No</button>

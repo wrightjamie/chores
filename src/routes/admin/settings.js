@@ -55,6 +55,7 @@ export function registerAdminSettingsRoutes(app, { db, clock, pushService }) {
       rotaOffset,
       saved: request.query?.saved === '1',
       pushConfigured: Boolean(pushService?.isConfigured()),
+      hasPushSub: (subCountMap.get(request.member.id) || 0) > 0,
       members,
       pushTests,
       pushMsg: request.query?.push_msg ? String(request.query.push_msg) : null,

@@ -60,7 +60,7 @@
   <% } %>
 
   <% if (!it.pushConfigured) { %>
-    <div class="alert alert-warn">⚠️ <code>VAPID_PUBLIC_KEY</code> and <code>VAPID_PRIVATE_KEY</code> are not configured. Set them in your environment to send push notifications.</div>
+    <div class="alert alert-warn"><span>⚠️ <code>VAPID_PUBLIC_KEY</code> and <code>VAPID_PRIVATE_KEY</code> are not configured. Set them in your environment to send push notifications.</span></div>
   <% } %>
 
   <form action="/admin/settings/test-push" method="post" class="stack-form">

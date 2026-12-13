@@ -10,8 +10,17 @@ services:
       - path: .env # Dockhand injects its encrypted env vars instead
         required: false
     environment:
-      - TZ=Europe/London
-      - DATABASE_PATH=/data/chores.db
+      - PORT=${PORT:-3000}
+      - TZ=${TZ:-Europe/London}
+      - PUBLIC_URL=${PUBLIC_URL:-http://localhost:3000}
+      - TRUST_PROXY=${TRUST_PROXY:-1}
+      - DATABASE_PATH=${DATABASE_PATH:-/data/chores.db}
       - SESSION_SECRET=${SESSION_SECRET}
+      - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
+      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
+      - VAPID_SUBJECT=${VAPID_SUBJECT:-mailto:admin@example.com}
+      - HA_WEBHOOK_URL=${HA_WEBHOOK_URL:-}
+      - LOCK_RECONCILE_MINUTES=${LOCK_RECONCILE_MINUTES:-5}
+      - BACKUP_KEEP_DAYS=${BACKUP_KEEP_DAYS:-14}
     volumes:
       - /volume2/docker/chores/data:/data

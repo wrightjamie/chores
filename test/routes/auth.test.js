@@ -113,11 +113,53 @@ describe('auth & security routes', () => {
     expect(otherDoneRes.statusCode).toBe(404);
   });
 
-  it('sets Helmet CSP without unsafe-inline scripts and Referrer-Policy: same-origin', async () => {
+  it('sets Helmet CSP without unsafe-inline scripts and Referrer-Policy: same-origin, shows footer version, and redirects signed-in users from /', async () => {
     ctx = await createTestContext();
+    const { APP_VERSION } = await import('../../src/domain/version.js');
+
+    // Unauthenticated GET / shows user picker and version in footer
     const res = await ctx.app.inject({ method: 'GET', url: '/' });
     expect(res.statusCode).toBe(200);
+    expect(res.body).toContain('Who’s checking in?');
+    expect(res.body).toContain(`v${APP_VERSION}`);
     expect(res.headers['content-security-policy']).toContain("script-src 'self'");
     expect(res.headers['referrer-policy']).toBe('same-origin');
+
+    // Signed-in child gets redirected from / -> /me, and /me brand links to /me
+    const { cookieHeader: sonCookie } = await ctx.loginAs('son');
+    const sonHome = await ctx.app.inject({
+      method: 'GET',
+      url: '/',
+      headers: { cookie: sonCookie },
+    });
+    expect(sonHome.statusCode).toBe(302);
+    expect(sonHome.headers.location).toBe('/me');
+
+    const sonMe = await ctx.app.inject({
+      method: 'GET',
+      url: '/me',
+      headers: { cookie: sonCookie },
+    });
+    expect(sonMe.statusCode).toBe(200);
+    expect(sonMe.body).toContain('<a href="/me" class="brand">');
+    expect(sonMe.body).toContain(`v${APP_VERSION}`);
+
+    // Signed-in parent gets redirected from / -> /admin, and /admin brand links to /admin
+    const { cookieHeader: dadCookie } = await ctx.loginAs('dad');
+    const dadHome = await ctx.app.inject({
+      method: 'GET',
+      url: '/',
+      headers: { cookie: dadCookie },
+    });
+    expect(dadHome.statusCode).toBe(302);
+    expect(dadHome.headers.location).toBe('/admin');
+
+    const dadAdmin = await ctx.app.inject({
+      method: 'GET',
+      url: '/admin',
+      headers: { cookie: dadCookie },
+    });
+    expect(dadAdmin.statusCode).toBe(200);
+    expect(dadAdmin.body).toContain('<a href="/admin" class="brand">');
   });
 });

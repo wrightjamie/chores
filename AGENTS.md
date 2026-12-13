@@ -6,6 +6,7 @@
 2. **Keep `README.md` up to date** with the environment variables, port, volume, and deploy steps.
 3. **Every domain rule in Section 4 must have unit tests (time-mocked).** All "now" access goes through `src/clock.js`.
 4. **For frontend HTML/CSS/JS, use the `modern-web-guidance` skill before writing UI code.**
+5. **Every commit must follow the SemVer commit convention** (`fix:` / `[patch]`, `feat:` / `[minor]`, `feat!:` / `BREAKING CHANGE:` / `[major]`) enforced by `.githooks` and CI.
 
 ## Architecture Overview
 
@@ -32,3 +33,5 @@
 - `npm start` — start Fastify server
 - `npm run seed` — run idempotent seed data script
 - `npm run create-user` — create a parent or child user
+- `npm run version:check` — verify `package.json` & `package-lock.json` SemVer sync
+- `npm run version:bump -- <major|minor|patch>` — manually bump the app version

@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import { APP_VERSION } from '../../src/domain/version.js';
 import { createApiToken } from '../../src/services/auth.js';
 import { createTestContext } from './test_app_helper.js';
 
@@ -35,6 +36,7 @@ describe('/api/v1/* bearer token routes', () => {
     });
     expect(statusRes.statusCode).toBe(200);
     const body = statusRes.json();
+    expect(body.version).toBe(APP_VERSION);
     expect(body.members).toHaveLength(2);
     expect(body.members.map((m) => m.ha_key)).toEqual(['son', 'daughter']);
 

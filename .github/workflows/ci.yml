@@ -6,15 +6,27 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: write
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: npm run format:check
       - run: npm test
+      - name: Enforce version bump on pull requests
+        if: github.event_name == 'pull_request'
+        run: node scripts/version.js check --require-bump
+      - name: Sync version bump and tag on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: node scripts/version.js ci-sync

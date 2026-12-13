@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import { APP_VERSION } from '../../src/domain/version.js';
 import { createTestContext } from './test_app_helper.js';
 
 describe('/me, /admin, and /healthz routes', () => {
@@ -17,6 +18,7 @@ describe('/me, /admin, and /healthz routes', () => {
     const health = await ctx.app.inject({ method: 'GET', url: '/healthz' });
     expect(health.statusCode).toBe(200);
     expect(health.json().ok).toBe(true);
+    expect(health.json().version).toBe(APP_VERSION);
 
     // Son views /me
     const { cookieHeader: sonCookie } = await ctx.loginAs('son');

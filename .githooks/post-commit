@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+set -eu
+HOOK_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec node "$HOOK_DIR/../scripts/version.js" post-commit

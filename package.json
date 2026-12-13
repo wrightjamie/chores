@@ -1,6 +1,6 @@
 {
   "name": "chores",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Self-hosted family chores & to-do web app with Home Assistant integration and Web Push notifications",
   "type": "module",
   "private": true,
@@ -8,6 +8,7 @@
     "node": ">=22.0.0"
   },
   "scripts": {
+    "prepare": "node -e \"const fs=require('node:fs'),cp=require('node:child_process');if(fs.existsSync('.git'))try{cp.execFileSync('git',['config','core.hooksPath','.githooks']);for(const h of['commit-msg','post-commit'])if(fs.existsSync('.githooks/'+h))fs.chmodSync('.githooks/'+h,0o755)}catch{}\"",
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "vitest run",
@@ -16,7 +17,9 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "seed": "node scripts/seed.js",
-    "create-user": "node scripts/create-user.js"
+    "create-user": "node scripts/create-user.js",
+    "version:check": "node scripts/version.js check",
+    "version:bump": "node scripts/version.js bump"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.2",

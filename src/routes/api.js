@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { computeMemberLockState } from '../domain/locks.js';
+import { APP_VERSION } from '../domain/version.js';
 import { verifyApiToken } from '../services/auth.js';
 import { recordTestPushResponse } from '../services/notifications.js';
 import {
@@ -185,7 +186,7 @@ export function registerApiRoutes(app, { db, clock, config, pushService, lockSyn
       };
     });
 
-    return reply.send({ members: result });
+    return reply.send({ version: APP_VERSION, members: result });
   });
 
   // POST /api/v1/triggers/:slug/fire (token scope: triggers:fire)

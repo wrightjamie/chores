@@ -8,13 +8,9 @@
   <h2 id="children-heading">Children</h2>
   <div class="tile-grid">
     <% for (const m of it.children) { %>
-      <% const href = (it.member && it.member.id === m.id) ? '/me' : `/login?u=${encodeURIComponent(m.username)}`; %>
-      <a href="<%= href %>" class="member-tile">
+      <a href="/login?u=<%= encodeURIComponent(m.username) %>" class="member-tile">
         <span class="tile-avatar" aria-hidden="true"><%= m.avatar_emoji %></span>
         <span class="tile-name"><%= m.display_name %></span>
-        <% if (it.member && m.lockState) { %>
-          <%~ include('./components/lock-pill.eta', { locked: m.lockState.locked }) %>
-        <% } %>
       </a>
     <% } %>
   </div>
@@ -26,8 +22,7 @@
   <h2 id="parents-heading">Parents</h2>
   <div class="tile-grid">
     <% for (const m of it.parents) { %>
-      <% const href = (it.member && it.member.id === m.id) ? (m.role === 'parent' ? '/admin' : '/me') : `/login?u=${encodeURIComponent(m.username)}`; %>
-      <a href="<%= href %>" class="member-tile">
+      <a href="/login?u=<%= encodeURIComponent(m.username) %>" class="member-tile">
         <span class="tile-avatar" aria-hidden="true"><%= m.avatar_emoji %></span>
         <span class="tile-name"><%= m.display_name %></span>
       </a>

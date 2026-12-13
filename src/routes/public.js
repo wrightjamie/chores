@@ -1,39 +1,23 @@
 import { authenticate, deleteSession } from '../services/auth.js';
-import { computeMemberLockState } from '../domain/locks.js';
+import { APP_VERSION } from '../domain/version.js';
 import { logEvent } from '../services/events.js';
 import { hasAnyMembers } from '../services/setup.js';
 
 export function registerPublicRoutes(app, { db, clock, config, scheduler }) {
-  // GET / — Home screen: grouped children / parents tiles
+  // GET / — Home screen: grouped children / parents tiles (or redirect if already signed in)
   app.get('/', async (request, reply) => {
     if (!hasAnyMembers(db)) {
       return reply.redirect('/setup');
+    }
+    if (request.member) {
+      return reply.redirect(request.member.role === 'parent' ? '/admin' : '/me');
     }
     const members = db
       .prepare('SELECT * FROM members ORDER BY role ASC, sort_order ASC, id ASC')
       .all();
 
-    const nowIso = clock.nowIso();
-    const lockMap = new Map();
-    if (request.member) {
-      // Show lock badge ONLY if logged in on this device (Section 6)
-      for (const m of members) {
-        if (!m.ha_key) continue;
-        const occs = db.prepare('SELECT * FROM occurrences WHERE member_id = ?').all(m.id);
-        const override = db.prepare('SELECT * FROM overrides WHERE member_id = ?').get(m.id);
-        lockMap.set(
-          m.id,
-          computeMemberLockState({ member: m, occurrences: occs, override, nowIso })
-        );
-      }
-    }
-
-    const children = members
-      .filter((m) => m.role === 'child')
-      .map((m) => ({ ...m, lockState: lockMap.get(m.id) || null }));
-    const parents = members
-      .filter((m) => m.role === 'parent')
-      .map((m) => ({ ...m, lockState: lockMap.get(m.id) || null }));
+    const children = members.filter((m) => m.role === 'child');
+    const parents = members.filter((m) => m.role === 'parent');
 
     return reply.view('home.eta', {
       title: 'Chores',
@@ -141,7 +125,9 @@ export function registerPublicRoutes(app, { db, clock, config, scheduler }) {
     try {
       db.prepare('SELECT 1').get();
     } catch (err) {
-      return reply.code(503).send({ ok: false, error: 'db_unreachable', detail: err.message });
+      return reply
+        .code(503)
+        .send({ ok: false, version: APP_VERSION, error: 'db_unreachable', detail: err.message });
     }
 
     const lastTick = scheduler?.getLastTickAt?.();
@@ -152,11 +138,12 @@ export function registerPublicRoutes(app, { db, clock, config, scheduler }) {
     if (!schedulerOk) {
       return reply.code(503).send({
         ok: false,
+        version: APP_VERSION,
         error: 'scheduler_stale',
         lastTickAt: lastTick,
       });
     }
 
-    return reply.send({ ok: true, lastTickAt: lastTick });
+    return reply.send({ ok: true, version: APP_VERSION, lastTickAt: lastTick });
   });
 }

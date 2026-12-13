@@ -14,6 +14,7 @@ import { Eta } from 'eta';
 import { systemClock } from './clock.js';
 import { loadConfig } from './config.js';
 import { openDatabase } from './db/index.js';
+import { APP_VERSION } from './domain/version.js';
 import { registerAdminRoutes } from './routes/admin/index.js';
 import { registerApiRoutes } from './routes/api.js';
 import { registerMeRoutes } from './routes/me.js';
@@ -132,6 +133,7 @@ export async function buildApp({
     engine: { eta },
     root: VIEWS_DIR,
     layout: 'layout.eta',
+    defaultContext: { appVersion: APP_VERSION },
   });
 
   // Per-request CSP nonce, session resolution, and template locals
@@ -170,6 +172,7 @@ export async function buildApp({
       myOverdueCount,
       publicUrl: config.PUBLIC_URL,
       vapidPublicKey: config.VAPID_PUBLIC_KEY || '',
+      appVersion: APP_VERSION,
       csrfToken: '',
     };
   });

@@ -49,6 +49,26 @@ npm run seed
 npm run dev
 ```
 
+## Versioning & Commit Conventions
+
+The app uses strict Semantic Versioning (`MAJOR.MINOR.PATCH`) tracked in `package.json` and `package-lock.json` and displayed in the page footer, `GET /healthz`, and `GET /api/v1/status`.
+
+Running `npm install` (or `npm ci`) automatically configures Git to use the tracked hooks in `.githooks/`:
+
+- **`commit-msg`** enforces an explicit change-type prefix or tag on every commit:
+  - **Bug fix / patch (`0.0.X`):** `fix: ...`, `chore: ...`, `docs: ...`, `refactor: ...`, or `[patch]`
+  - **Minor feature (`0.X.0`):** `feat: ...`, `minor: ...`, or `[minor]`
+  - **Full / major release (`X.0.0`):** `feat!: ...`, `major: ...`, `[major]`, or a `BREAKING CHANGE:` footer
+- **`post-commit`** automatically increments `package.json` and `package-lock.json` based on the commit's change type and amends the commit cleanly.
+- **CI (`.github/workflows/ci.yml`)** verifies that pull requests include the required version bump and, on pushes to `main` (including edits made directly in the GitHub Web UI), automatically applies any missing version bump and creates/pushes a `vX.Y.Z` Git tag.
+
+Manual helpers:
+
+```bash
+npm run version:check
+npm run version:bump -- patch # or minor / major
+```
+
 ## Production Deployment (Synology NAS + Dockhand)
 
 1. **Generate secrets** on your workstation:

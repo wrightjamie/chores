@@ -21,7 +21,8 @@
 <body>
   <header class="site-header">
     <div class="header-inner">
-      <a href="/" class="brand">
+      <% const brandHref = it.member ? (it.member.role === 'parent' ? '/admin' : '/me') : '/'; %>
+      <a href="<%= brandHref %>" class="brand">
         <span aria-hidden="true">🏠</span>
         <span>Chores</span>
       </a>
@@ -118,7 +119,7 @@
   <div id="toast-region" class="toast-region" role="status" aria-live="polite" hidden></div>
 
   <footer class="site-footer">
-    <p>Family Chores · Europe/London</p>
+    <p>Family Chores<% if (it.appVersion) { %> · v<%= it.appVersion %><% } %> · Europe/London</p>
   </footer>
 </body>
 </html>

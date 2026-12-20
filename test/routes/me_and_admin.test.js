@@ -311,5 +311,64 @@ describe('/me, /admin, and /healthz routes', () => {
     });
     expect(conflictRes.ok).toBe(false);
     expect(conflictRes.statusCode).toBe(409);
+
+    // /admin/summary.json includes pendingApproval per member
+    const summaryRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/admin/summary.json',
+      headers: { cookie: cookieHeader },
+    });
+    expect(summaryRes.statusCode).toBe(200);
+    const summaryJson = summaryRes.json();
+    expect(summaryJson.members.every((m) => typeof m.pendingApproval === 'number')).toBe(true);
+
+    // Reassign UI renders on /admin/members/:id/chores and POST honors return_to
+    const sonChoresRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/admin/members/${son.id}/chores`,
+      headers: { cookie: cookieHeader },
+    });
+    expect(sonChoresRes.statusCode).toBe(200);
+    expect(sonChoresRes.body).toContain('class="reassign-details"');
+    expect(sonChoresRes.body).toContain(`/admin/occurrences/${openOcc.id}/reassign`);
+
+    const uniqueOcc = ctx.db
+      .prepare(
+        `INSERT INTO occurrences (chore_id, member_id, period_key, title, appears_at, due_at, status)
+         VALUES (?, ?, 'unique-move-key', 'One move task', '2026-12-14T06:00:00.000Z', '2026-12-14T19:00:00.000Z', 'open')`
+      )
+      .run(dishChore.id, son.id);
+
+    const moveRes = await ctx.app.inject({
+      method: 'POST',
+      url: `/admin/occurrences/${uniqueOcc.lastInsertRowid}/reassign`,
+      headers: { cookie: cookieHeader },
+      payload: {
+        _csrf: csrf,
+        member_id: String(daughter.id),
+        return_to: `/admin/members/${son.id}/chores`,
+      },
+    });
+    expect(moveRes.statusCode).toBe(302);
+    expect(moveRes.headers.location).toBe(`/admin/members/${son.id}/chores`);
+    expect(
+      ctx.db
+        .prepare('SELECT member_id FROM occurrences WHERE id = ?')
+        .get(uniqueOcc.lastInsertRowid).member_id
+    ).toBe(daughter.id);
+
+    // Reassign conflict redirects back to return_to with err query param
+    const conflictPost = await ctx.app.inject({
+      method: 'POST',
+      url: `/admin/occurrences/${daughterConflict.lastInsertRowid}/reassign`,
+      headers: { cookie: cookieHeader },
+      payload: {
+        _csrf: csrf,
+        member_id: String(son.id),
+        return_to: `/admin/members/${daughter.id}/chores`,
+      },
+    });
+    expect(conflictPost.statusCode).toBe(302);
+    expect(conflictPost.headers.location).toContain(`/admin/members/${daughter.id}/chores?err=`);
   });
 });

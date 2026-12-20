@@ -164,6 +164,7 @@ export function registerAdminDashboardRoutes(
         locked: m.computed.locked,
         outstanding: m.computed.outstanding,
         overdue: m.computed.overdue,
+        pendingApproval: m.computed.pending_approval,
         lastResult: m.lastResult,
       })),
     });
@@ -231,16 +232,21 @@ export function registerAdminDashboardRoutes(
     '/admin/occurrences/:id/reassign',
     { preHandler: requireParent, preValidation: app.csrfProtection },
     async (request, reply) => {
+      const returnTo = safeReturnTo(request.body?.return_to);
       const newMemberId = Number(request.body?.member_id);
       if (newMemberId) {
-        await reassignOccurrence(db, clock, {
+        const res = await reassignOccurrence(db, clock, {
           occurrenceId: Number(request.params.id),
           newMemberId,
           parentMember: request.member,
           lockSyncFn,
         });
+        if (!res.ok) {
+          const sep = returnTo.includes('?') ? '&' : '?';
+          return reply.redirect(`${returnTo}${sep}err=${encodeURIComponent(res.error)}`);
+        }
       }
-      return reply.redirect('/admin');
+      return reply.redirect(returnTo);
     }
   );
 

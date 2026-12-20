@@ -52,6 +52,12 @@
   </div>
 </section>
 
+<% if (it.errorMsg) { %>
+  <div class="alert alert-danger" role="alert">❌ <%= it.errorMsg %></div>
+<% } %>
+
+<% const otherMembers = it.allMembers.filter((opt) => opt.id !== m.id); %>
+
 <% if (s.overdue.length > 0) { %>
 <section class="chore-section" aria-labelledby="mc-overdue-heading">
   <h2 id="mc-overdue-heading" class="heading-danger">Overdue (<%= s.overdue.length %>)</h2>
@@ -76,6 +82,21 @@
             <input type="hidden" name="return_to" value="<%= returnTo %>">
             <button type="submit" class="btn btn-secondary btn-sm">Excuse</button>
           </form>
+          <% if (otherMembers.length > 0) { %>
+            <details class="reassign-details">
+              <summary class="btn btn-secondary btn-sm">Reassign</summary>
+              <form action="/admin/occurrences/<%= occ.id %>/reassign" method="post" class="inline-form reassign-form">
+                <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+                <input type="hidden" name="return_to" value="<%= returnTo %>">
+                <select name="member_id" aria-label="Reassign <%= occ.title %> to">
+                  <% for (const opt of otherMembers) { %>
+                    <option value="<%= opt.id %>"><%= opt.avatar_emoji %> <%= opt.display_name %></option>
+                  <% } %>
+                </select>
+                <button type="submit" class="btn btn-primary btn-sm">Move</button>
+              </form>
+            </details>
+          <% } %>
         </div>
       </li>
     <% } %>
@@ -109,6 +130,21 @@
               <input type="hidden" name="return_to" value="<%= returnTo %>">
               <button type="submit" class="btn btn-secondary btn-sm">Excuse</button>
             </form>
+            <% if (otherMembers.length > 0) { %>
+              <details class="reassign-details">
+                <summary class="btn btn-secondary btn-sm">Reassign</summary>
+                <form action="/admin/occurrences/<%= occ.id %>/reassign" method="post" class="inline-form reassign-form">
+                  <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+                  <input type="hidden" name="return_to" value="<%= returnTo %>">
+                  <select name="member_id" aria-label="Reassign <%= occ.title %> to">
+                    <% for (const opt of otherMembers) { %>
+                      <option value="<%= opt.id %>"><%= opt.avatar_emoji %> <%= opt.display_name %></option>
+                    <% } %>
+                  </select>
+                  <button type="submit" class="btn btn-primary btn-sm">Move</button>
+                </form>
+              </details>
+            <% } %>
           </div>
         </li>
       <% } %>
@@ -172,6 +208,21 @@
             <input type="hidden" name="return_to" value="<%= returnTo %>">
             <button type="submit" class="btn btn-secondary btn-sm">Excuse</button>
           </form>
+          <% if (otherMembers.length > 0) { %>
+            <details class="reassign-details">
+              <summary class="btn btn-secondary btn-sm">Reassign</summary>
+              <form action="/admin/occurrences/<%= occ.id %>/reassign" method="post" class="inline-form reassign-form">
+                <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+                <input type="hidden" name="return_to" value="<%= returnTo %>">
+                <select name="member_id" aria-label="Reassign <%= occ.title %> to">
+                  <% for (const opt of otherMembers) { %>
+                    <option value="<%= opt.id %>"><%= opt.avatar_emoji %> <%= opt.display_name %></option>
+                  <% } %>
+                </select>
+                <button type="submit" class="btn btn-primary btn-sm">Move</button>
+              </form>
+            </details>
+          <% } %>
         </div>
       </li>
     <% } %>

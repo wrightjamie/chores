@@ -45,6 +45,7 @@ export function registerAdminMembersRoutes(app, { db, clock, pushService }) {
       lastSentAt: lockRow?.last_sent_at
         ? formatDueHuman(lockRow.last_sent_at, clock.tz, clock.now())
         : null,
+      errorMsg: request.query?.err ? String(request.query.err) : null,
     });
   });
 

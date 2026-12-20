@@ -1426,6 +1426,38 @@
   .toast-region[hidden] {
     display: none;
   }
+
+  .reassign-details {
+    display: inline-block;
+  }
+
+  .reassign-details > summary {
+    list-style: none;
+  }
+
+  .reassign-details > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .reassign-details[open] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .reassign-form {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .reassign-form select {
+    min-block-size: 34px;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.85rem;
+  }
 }
 
 @layer utilities {

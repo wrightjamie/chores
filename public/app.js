@@ -134,11 +134,48 @@
     updateBadge(Number(meHero.getAttribute('data-outstanding') || 0));
   }
 
-  // 6. Optimistic Tick -> Toast + Recently Completed List ("Not done" button)
+  // 6. Optimistic Tick -> Toast + Recently Completed / Waiting Check List
   const toastEl = document.getElementById('toast-region');
   const recentSection = document.getElementById('recently-completed-section');
   const recentList = document.getElementById('recently-completed-list');
   const recentCountEl = document.querySelector('[data-recent-count]');
+  const waitingSection = document.getElementById('waiting-check-section');
+  const waitingList = document.getElementById('waiting-check-list');
+  const waitingCountEl = document.querySelector('[data-waiting-count]');
+  const lockPillEl = document.querySelector('[data-lock-pill]');
+  let toastTimer = null;
+
+  const isUserBusy = () => {
+    if (document.querySelector('dialog[open]')) return true;
+    const active = document.activeElement;
+    return Boolean(active && active.matches?.('input, select, textarea'));
+  };
+
+  const syncHeaderBadge = (count, hasOverdue) => {
+    const meLink = document.querySelector('a[href="/me"]');
+    if (!meLink) return;
+    let badge = meLink.querySelector('.corner-badge');
+    if (count > 0) {
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'corner-badge';
+        meLink.appendChild(badge);
+      }
+      badge.textContent = String(count);
+      badge.classList.toggle('is-overdue', Boolean(hasOverdue));
+    } else if (badge) {
+      badge.remove();
+    }
+    meLink.setAttribute('aria-label', `My Chores: ${count} outstanding`);
+    meLink.setAttribute('title', `My Chores (${count} outstanding)`);
+  };
+
+  const syncLockPill = (locked) => {
+    if (!lockPillEl) return;
+    lockPillEl.classList.toggle('is-locked', Boolean(locked));
+    lockPillEl.classList.toggle('is-unlocked', !locked);
+    lockPillEl.textContent = locked ? '🔒 Devices locked' : '🔓 Devices unlocked';
+  };
 
   const undoOccurrence = async (occId) => {
     const res = await fetch(`/api/occurrences/${occId}/undo`, {
@@ -154,6 +191,10 @@
 
   const showUndoToast = (occId, title, isApproval) => {
     if (!toastEl) return;
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
     toastEl.textContent = '';
     const msg = document.createElement('span');
     msg.textContent = isApproval ? `👀 Sent for check: ${title}` : `✅ Done: ${title}`;
@@ -171,9 +212,47 @@
     }
 
     toastEl.hidden = false;
-    setTimeout(() => {
+    toastTimer = setTimeout(() => {
       toastEl.hidden = true;
+      toastTimer = null;
     }, 10000);
+  };
+
+  const appendWaitingCheck = (occId, title, dueText) => {
+    if (!waitingSection || !waitingList) return;
+    const li = document.createElement('li');
+    li.className = 'chore-row is-pending';
+    li.setAttribute('data-occ-id', occId);
+
+    const main = document.createElement('div');
+    main.className = 'chore-main';
+
+    const iconSpan = document.createElement('span');
+    iconSpan.className = 'chore-icon';
+    iconSpan.setAttribute('aria-hidden', 'true');
+    iconSpan.textContent = '👀';
+
+    const textWrap = document.createElement('div');
+    const titleDiv = document.createElement('div');
+    titleDiv.className = 'chore-title';
+    titleDiv.textContent = title;
+    const metaDiv = document.createElement('div');
+    metaDiv.className = 'chore-meta';
+    metaDiv.textContent = dueText ? `Submitted · ${dueText}` : 'Submitted for check';
+
+    textWrap.append(titleDiv, metaDiv);
+    main.append(iconSpan, textWrap);
+
+    const badge = document.createElement('span');
+    badge.className = 'badge badge-warn';
+    badge.textContent = 'Waiting 👀';
+
+    li.append(main, badge);
+    waitingList.prepend(li);
+    waitingSection.hidden = false;
+    const nextWaiting = Number(waitingCountEl?.textContent || 0) + 1;
+    if (waitingCountEl) waitingCountEl.textContent = String(nextWaiting);
+    if (meHero) meHero.setAttribute('data-pending-count', String(nextWaiting));
   };
 
   const appendRecentlyCompleted = (occId, title, csrfToken) => {
@@ -228,6 +307,22 @@
     }
   };
 
+  const updateSectionAfterRemoval = (section) => {
+    if (!section) return;
+    const list = section.querySelector('.chore-list');
+    const count = list ? list.querySelectorAll('.chore-row').length : 0;
+    const countEl = section.querySelector('[data-section-count]');
+    if (countEl) countEl.textContent = String(count);
+
+    if (section.id === 'overdue-section' && count === 0) {
+      section.hidden = true;
+    } else if (section.id === 'today-section' && count === 0) {
+      const emptyEl = document.getElementById('today-empty');
+      if (emptyEl) emptyEl.hidden = false;
+      if (list) list.hidden = true;
+    }
+  };
+
   document.addEventListener('submit', async (e) => {
     const undoForm = e.target.closest('[data-undo-form]');
     if (undoForm) {
@@ -249,8 +344,10 @@
     e.preventDefault();
 
     const row = form.closest('[data-occ-id]');
+    const section = row?.closest('.chore-section');
     const occId = row?.getAttribute('data-occ-id');
     const title = row?.querySelector('.chore-title')?.textContent || 'Chore';
+    const dueMeta = row?.querySelector('.chore-meta')?.textContent || '';
     const csrfToken = form.querySelector('input[name="_csrf"]')?.value || '';
     if (!occId) {
       form.submit();
@@ -270,16 +367,36 @@
       const data = await res.json();
       const isApproval = data.occurrence?.status === 'pending_approval';
       row.remove();
+      updateSectionAfterRemoval(section);
       showUndoToast(occId, title, isApproval);
 
-      if (!isApproval) {
+      if (isApproval) {
+        appendWaitingCheck(occId, title, dueMeta);
+      } else {
         appendRecentlyCompleted(occId, title, csrfToken);
         const currentRemaining = Number(remEl?.textContent || 0);
         const currentTotal = Number(totalEl?.textContent || 0);
         const nextRemaining = Math.max(0, currentRemaining - 1);
-        const remainingOverdue = document.querySelectorAll('.chore-row.is-overdue').length > 0;
+        const remainingOverdue =
+          document.querySelectorAll('#overdue-section .chore-row').length > 0;
         updateProgressRing(nextRemaining, currentTotal, remainingOverdue);
+        if (meHero) meHero.setAttribute('data-outstanding', String(nextRemaining));
+        syncHeaderBadge(nextRemaining, remainingOverdue);
       }
+
+      fetch('/me/summary.json')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((summary) => {
+          if (!summary) return;
+          updateProgressRing(summary.outstandingCount, summary.totalForRing, summary.overdue > 0);
+          syncLockPill(summary.locked);
+          syncHeaderBadge(summary.outstandingCount, summary.overdue > 0);
+          if (meHero) {
+            meHero.setAttribute('data-outstanding', String(summary.outstandingCount));
+            meHero.setAttribute('data-pending-count', String(summary.pendingApproval));
+          }
+        })
+        .catch(() => {});
     } catch {
       form.submit();
     }
@@ -477,7 +594,37 @@
     });
   }
 
-  // 8. 20s polling while visible
+  // 8. Live 20s polling while visible + 1s trigger countdowns
+  const countdownEls = [...document.querySelectorAll('[data-countdown]')];
+  if (countdownEls.length > 0) {
+    let reloadScheduled = false;
+    const formatCountdown = (secs) => {
+      if (secs <= 0) return 'Starting…';
+      if (secs < 60) return `${secs}s`;
+      const m = Math.floor(secs / 60);
+      const s = secs % 60;
+      return `${m}m ${s}s`;
+    };
+    const updateCountdowns = () => {
+      for (const el of countdownEls) {
+        const current = Math.max(0, Number(el.getAttribute('data-countdown') || 0) - 1);
+        el.setAttribute('data-countdown', String(current));
+        el.textContent = formatCountdown(current);
+        if (current === 0 && !reloadScheduled) {
+          reloadScheduled = true;
+          setTimeout(() => {
+            if (!isUserBusy()) window.location.reload();
+            else reloadScheduled = false;
+          }, 2000);
+        }
+      }
+    };
+    for (const el of countdownEls) {
+      el.textContent = formatCountdown(Number(el.getAttribute('data-countdown') || 0));
+    }
+    setInterval(updateCountdowns, 1000);
+  }
+
   const adminPage = document.querySelector('[data-admin-page]');
   if (meHero || adminPage) {
     let timer = null;
@@ -489,9 +636,57 @@
           if (res.ok) {
             const data = await res.json();
             updateProgressRing(data.outstandingCount, data.totalForRing, data.overdue > 0);
+            syncLockPill(data.locked);
+            syncHeaderBadge(data.outstandingCount, data.overdue > 0);
+            const prevOutstanding = Number(meHero.getAttribute('data-outstanding') || 0);
+            const prevPending = Number(meHero.getAttribute('data-pending-count') || 0);
+            if (
+              (data.outstandingCount !== prevOutstanding || data.pendingApproval !== prevPending) &&
+              !isUserBusy()
+            ) {
+              window.location.reload();
+            }
           }
         } else if (adminPage) {
-          await fetch('/admin/summary.json');
+          const res = await fetch('/admin/summary.json');
+          if (res.ok) {
+            const data = await res.json();
+            const prevQc = Number(adminPage.getAttribute('data-qc-count') || 0);
+            const prevSig = adminPage.getAttribute('data-active-runs-sig') || '';
+            const nextSig = (data.activeRuns || []).map((r) => `${r.id}:${r.status}`).join(',');
+            if ((data.qcCount !== prevQc || nextSig !== prevSig) && !isUserBusy()) {
+              window.location.reload();
+              return;
+            }
+            for (const m of data.members || []) {
+              const row = document.querySelector(`.member-status-row[data-member-id="${m.id}"]`);
+              if (!row) continue;
+              const countEl = row.querySelector('[data-member-count]');
+              if (countEl) countEl.textContent = `${m.outstanding} left`;
+              const overdueEl = row.querySelector('[data-member-overdue]');
+              if (overdueEl) {
+                overdueEl.textContent = `${m.overdue} overdue`;
+                overdueEl.hidden = !(m.overdue > 0);
+              }
+              const qcEl = row.querySelector('[data-member-qc]');
+              if (qcEl) {
+                qcEl.textContent = `${m.pendingApproval || 0} QC`;
+                qcEl.hidden = !(m.pendingApproval > 0);
+              }
+              const lockEl = row.querySelector('[data-member-lock]');
+              if (lockEl) {
+                lockEl.classList.toggle('is-locked', Boolean(m.locked));
+                lockEl.classList.toggle('is-unlocked', !m.locked);
+                lockEl.textContent = m.locked ? '🔒' : '🔓';
+                lockEl.setAttribute('aria-label', m.locked ? 'Devices locked' : 'Devices unlocked');
+                const haPart = m.lastResult ? ` · HA: ${m.lastResult}` : '';
+                lockEl.setAttribute(
+                  'title',
+                  `${m.locked ? 'Devices locked' : 'Devices unlocked'}${haPart}`
+                );
+              }
+            }
+          }
         }
       } catch {
         // ignore transient network errors

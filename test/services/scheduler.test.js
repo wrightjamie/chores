@@ -147,4 +147,61 @@ describe('scheduler & occurrences integration', () => {
 
     db.close();
   });
+
+  it('prunes expired sessions, events older than 90 days, and push_test_logs older than 30 days', async () => {
+    const { pruneOldRecords } = await import('../../src/services/scheduler.js');
+    const clock = createClock({ fixed: '2026-12-20T03:00:00' });
+    const db = openDatabase(':memory:', { tz: clock.tz, now: clock.now() });
+    await seedDatabase(db, clock, { defaultPassword: 'TestPassword123!' });
+    const son = db.prepare("SELECT * FROM members WHERE username = 'son'").get();
+
+    const nowIso = clock.nowIso();
+    const expiredIso = clock.now().minus({ days: 1 }).toUTC().toISO();
+    const futureIso = clock.now().plus({ days: 5 }).toUTC().toISO();
+    const oldEventIso = clock.now().minus({ days: 91 }).toUTC().toISO();
+    const recentEventIso = clock.now().minus({ days: 10 }).toUTC().toISO();
+    const oldPushIso = clock.now().minus({ days: 31 }).toUTC().toISO();
+    const recentPushIso = clock.now().minus({ days: 5 }).toUTC().toISO();
+
+    db.prepare(
+      'INSERT INTO sessions (id, member_id, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?)'
+    ).run('expired-sid', son.id, oldEventIso, oldEventIso, expiredIso);
+    db.prepare(
+      'INSERT INTO sessions (id, member_id, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?)'
+    ).run('active-sid', son.id, nowIso, nowIso, futureIso);
+
+    db.prepare("INSERT INTO events (at, actor, type) VALUES (?, 'son', 'old_event')").run(
+      oldEventIso
+    );
+    db.prepare("INSERT INTO events (at, actor, type) VALUES (?, 'son', 'recent_event')").run(
+      recentEventIso
+    );
+
+    db.prepare('INSERT INTO push_test_logs (member_id, sent_at) VALUES (?, ?)').run(
+      son.id,
+      oldPushIso
+    );
+    db.prepare('INSERT INTO push_test_logs (member_id, sent_at) VALUES (?, ?)').run(
+      son.id,
+      recentPushIso
+    );
+
+    const pruned = pruneOldRecords(db, clock);
+    expect(pruned).toEqual({ sessions: 1, events: 1, pushTests: 1 });
+    expect(
+      db
+        .prepare('SELECT id FROM sessions')
+        .all()
+        .map((r) => r.id)
+    ).toEqual(['active-sid']);
+    expect(
+      db
+        .prepare('SELECT type FROM events')
+        .all()
+        .map((r) => r.type)
+    ).toEqual(['recent_event']);
+    expect(db.prepare('SELECT COUNT(*) AS c FROM push_test_logs').get().c).toBe(1);
+
+    db.close();
+  });
 });

@@ -46,8 +46,14 @@ export async function requireParent(request, reply) {
  * Verify Origin or Referer matches Host on JSON fetch POSTs (defense-in-depth alongside SameSite=Lax).
  */
 export async function verifyOriginHost(request, reply) {
-  const origin = request.headers.origin;
+  const secFetchSite = request.headers['sec-fetch-site'];
+  if (secFetchSite === 'cross-site') {
+    return reply.code(403).send({ error: 'Cross-site request blocked' });
+  }
   const host = request.headers['x-forwarded-host'] || request.headers.host;
+  const origin = request.headers.origin;
+  const referer = request.headers.referer;
+
   if (origin && host) {
     try {
       const originHost = new URL(origin).host;
@@ -56,6 +62,15 @@ export async function verifyOriginHost(request, reply) {
       }
     } catch {
       return reply.code(403).send({ error: 'Invalid Origin' });
+    }
+  } else if (referer && host) {
+    try {
+      const refererHost = new URL(referer).host;
+      if (refererHost !== host) {
+        return reply.code(403).send({ error: 'Referer mismatch' });
+      }
+    } catch {
+      return reply.code(403).send({ error: 'Invalid Referer' });
     }
   }
 }
@@ -102,9 +117,10 @@ export function buildMemberSummary(db, clock, member) {
        FROM occurrences o
        JOIN chores c ON c.id = o.chore_id
        WHERE o.member_id = ?
+         AND (o.status IN ('open', 'pending_approval') OR (o.status = 'done' AND o.done_at >= ?))
        ORDER BY o.due_at ASC, o.id ASC`
     )
-    .all(member.id);
+    .all(member.id, todayStartIso);
 
   const override = db.prepare('SELECT * FROM overrides WHERE member_id = ?').get(member.id);
   const lockInfo = computeMemberLockState({ member, occurrences: allOccs, override, nowIso });

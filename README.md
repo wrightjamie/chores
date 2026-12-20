@@ -76,7 +76,7 @@ npm run version:bump -- patch # or minor / major
    - `VAPID_PUBLIC_KEY` & `VAPID_PRIVATE_KEY`: `npx web-push generate-vapid-keys`
 2. **Prepare NAS data directory**: create a persistent host directory (for example `/path/to/docker/chores/data`) writable by the container user (`node`, UID/GID `1000`), and set `DATA_DIR` to that path.
 3. **Deploy via Dockhand**:
-   - Point Dockhand at this Git repository (`compose.yaml`, port `9992:3000`, volume `${DATA_DIR:-./data}:/data`).
+   - Point Dockhand at this Git repository (`compose.yaml`, port `9992:3000`, volume `${DATA_DIR:-/volume2/docker/chores/data}:/data`).
    - Add all environment variables from `.env.example` into Dockhand's encrypted environment variables.
 4. **Configure Synology DSM Reverse Proxy**:
    - Control Panel → Login Portal → Advanced → Reverse Proxy → Create:

@@ -29,6 +29,20 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const VIEWS_DIR = path.join(__dirname, 'views');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
+const STATIC_PATHS = new Set([
+  '/healthz',
+  '/manifest.webmanifest',
+  '/sw.js',
+  '/offline.html',
+  '/styles.css',
+  '/app.js',
+  '/favicon.ico',
+]);
+
+function isStaticOrHealthPath(urlPath) {
+  return STATIC_PATHS.has(urlPath) || urlPath.startsWith('/icons/');
+}
+
 /**
  * Build and configure the Fastify application instance.
  * Accepts optional overrides for testing (in-memory DB, mocked clock, pushService, fetchImpl).
@@ -133,11 +147,17 @@ export async function buildApp({
     engine: { eta },
     root: VIEWS_DIR,
     layout: 'layout.eta',
-    defaultContext: { appVersion: APP_VERSION },
+    defaultContext: { appVersion: APP_VERSION, tz: config.TZ },
   });
 
   // Per-request CSP nonce, session resolution, and template locals
   app.addHook('onRequest', async (request, reply) => {
+    const urlPath = request.url.split('?')[0];
+    if (isStaticOrHealthPath(urlPath)) {
+      reply.locals = { appVersion: APP_VERSION, tz: config.TZ };
+      return;
+    }
+
     const nonce = crypto.randomBytes(16).toString('base64');
     request.cspNonce = nonce;
     reply.raw.cspNonce = nonce;
@@ -167,22 +187,25 @@ export async function buildApp({
     reply.locals = {
       member: request.member,
       cspNonce: nonce,
-      currentPath: request.url.split('?')[0],
+      currentPath: urlPath,
       myOutstandingCount,
       myOverdueCount,
       publicUrl: config.PUBLIC_URL,
       vapidPublicKey: config.VAPID_PUBLIC_KEY || '',
       appVersion: APP_VERSION,
+      tz: config.TZ,
       csrfToken: '',
     };
   });
 
   app.addHook('preHandler', async (request, reply) => {
+    const urlPath = request.url.split('?')[0];
     // Generate CSRF token for GET HTML pages so forms can embed _csrf
     if (
       request.method === 'GET' &&
-      !request.url.startsWith('/api/') &&
-      !request.url.endsWith('.json')
+      !isStaticOrHealthPath(urlPath) &&
+      !urlPath.startsWith('/api/') &&
+      !urlPath.endsWith('.json')
     ) {
       reply.locals.csrfToken = reply.generateCsrf();
     }
@@ -246,6 +269,23 @@ const isDirect = process.argv[1] && import.meta.url.endsWith(process.argv[1].rep
 if (isDirect) {
   const config = loadConfig();
   const app = await buildApp({ config, startScheduler: true });
+
+  let shuttingDown = false;
+  const shutdown = async (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    app.log.info({ signal }, 'Shutting down gracefully');
+    try {
+      await app.close();
+      process.exit(0);
+    } catch (err) {
+      app.log.error({ err }, 'Error during graceful shutdown');
+      process.exit(1);
+    }
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+
   try {
     await app.listen({ port: config.PORT, host: '0.0.0.0' });
   } catch (err) {

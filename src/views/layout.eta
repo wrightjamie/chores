@@ -128,7 +128,7 @@
   <div id="toast-region" class="toast-region" role="status" aria-live="polite" hidden></div>
 
   <footer class="site-footer">
-    <p>Family Chores<% if (it.appVersion) { %> · v<%= it.appVersion %><% } %> · Europe/London</p>
+    <p>Family Chores<% if (it.appVersion) { %> · v<%= it.appVersion %><% } %> · <%= it.tz || 'Europe/London' %></p>
   </footer>
 </body>
 </html>

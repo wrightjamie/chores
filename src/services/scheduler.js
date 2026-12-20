@@ -8,6 +8,26 @@ import {
 } from './occurrences.js';
 
 /**
+ * Delete expired sessions, audit events older than 90 days, and push test logs older than 30 days.
+ * @param {import('better-sqlite3').Database} db
+ * @param {ReturnType<import('../clock.js').createClock>} clock
+ */
+export function pruneOldRecords(db, clock) {
+  const nowDt = clock.now();
+  const nowIso = nowDt.toUTC().toISO();
+  const eventsCutoff = nowDt.minus({ days: 90 }).toUTC().toISO();
+  const pushTestsCutoff = nowDt.minus({ days: 30 }).toUTC().toISO();
+
+  const sessions = db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowIso).changes;
+  const events = db.prepare('DELETE FROM events WHERE at < ?').run(eventsCutoff).changes;
+  const pushTests = db
+    .prepare('DELETE FROM push_test_logs WHERE sent_at < ?')
+    .run(pushTestsCutoff).changes;
+
+  return { sessions, events, pushTests };
+}
+
+/**
  * Create the 60s re-entrancy-guarded scheduler loop.
  * Executes Section 8 steps 1-7 on each tick.
  */
@@ -20,6 +40,7 @@ export function createScheduler(
   let timer = null;
   let lastTickAt = null;
   let lastBackupDate = null;
+  let lastPruneDate = null;
 
   async function tick({ forceReconcile = false } = {}) {
     if (running) {
@@ -59,9 +80,17 @@ export function createScheduler(
         forceReconcile,
       });
 
-      // Nightly backup check (once per day after 02:00 London time)
+      // Nightly backup & housekeeping check (once per day after 02:00 local time)
       const nowDt = clock.now();
       const todayStr = nowDt.toISODate();
+      if (nowDt.hour >= 2 && lastPruneDate !== todayStr) {
+        try {
+          pruneOldRecords(db, clock);
+          lastPruneDate = todayStr;
+        } catch (err) {
+          logger?.error?.({ err: err?.message }, 'Nightly record pruning failed');
+        }
+      }
       if (
         config.DATABASE_PATH &&
         config.DATABASE_PATH !== ':memory:' &&

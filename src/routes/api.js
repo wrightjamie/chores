@@ -173,7 +173,11 @@ export function registerApiRoutes(app, { db, clock, config, pushService, lockSyn
       .all();
 
     const result = members.map((m) => {
-      const occs = db.prepare('SELECT * FROM occurrences WHERE member_id = ?').all(m.id);
+      const occs = db
+        .prepare(
+          "SELECT * FROM occurrences WHERE member_id = ? AND status IN ('open', 'pending_approval')"
+        )
+        .all(m.id);
       const override = db.prepare('SELECT * FROM overrides WHERE member_id = ?').get(m.id);
       const state = computeMemberLockState({ member: m, occurrences: occs, override, nowIso });
       return {

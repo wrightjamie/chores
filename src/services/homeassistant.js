@@ -80,7 +80,11 @@ export async function recomputeAndSyncLocks(
   const results = [];
 
   for (const member of members) {
-    const occurrences = db.prepare('SELECT * FROM occurrences WHERE member_id = ?').all(member.id);
+    const occurrences = db
+      .prepare(
+        "SELECT * FROM occurrences WHERE member_id = ? AND status IN ('open', 'pending_approval')"
+      )
+      .all(member.id);
     const override = db.prepare('SELECT * FROM overrides WHERE member_id = ?').get(member.id);
     const prevState = db.prepare('SELECT * FROM lock_state WHERE member_id = ?').get(member.id);
 

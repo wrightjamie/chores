@@ -53,7 +53,11 @@ function buildAdminDashboardData(db, clock) {
   const lockStateMap = new Map(lockRows.map((r) => [r.member_id, r]));
 
   const memberCards = members.map((m) => {
-    const occs = db.prepare('SELECT * FROM occurrences WHERE member_id = ?').all(m.id);
+    const occs = db
+      .prepare(
+        "SELECT * FROM occurrences WHERE member_id = ? AND status IN ('open', 'pending_approval')"
+      )
+      .all(m.id);
     const override = db.prepare('SELECT * FROM overrides WHERE member_id = ?').get(m.id);
     const computed = computeMemberLockState({ member: m, occurrences: occs, override, nowIso });
     const ls = lockStateMap.get(m.id);

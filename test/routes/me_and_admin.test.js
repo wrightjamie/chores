@@ -175,4 +175,141 @@ describe('/me, /admin, and /healthz routes', () => {
     expect(choresPage.statusCode).toBe(200);
     expect(choresPage.body).toContain('Empty &amp; fill the dishwasher');
   });
+
+  it('guards admin forms against duplicates/last-parent demotion, syncs chore edits to open occurrences, and handles reassign conflicts', async () => {
+    ctx = await createTestContext();
+    await ctx.app.chores.scheduler.tick();
+
+    const dad = ctx.db.prepare("SELECT * FROM members WHERE username = 'dad'").get();
+    const mum = ctx.db.prepare("SELECT * FROM members WHERE username = 'mum'").get();
+    const son = ctx.db.prepare("SELECT * FROM members WHERE username = 'son'").get();
+    const daughter = ctx.db.prepare("SELECT * FROM members WHERE username = 'daughter'").get();
+
+    const { cookieHeader: dadCookie } = await ctx.loginAs('dad');
+    const { csrf, cookieHeader } = await ctx.getCsrf(dadCookie, '/admin/members');
+
+    // Duplicate ha_key rejected cleanly (302 with err, not 500)
+    const dupHaRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/admin/members',
+      headers: { cookie: cookieHeader },
+      payload: {
+        _csrf: csrf,
+        username: 'kid3',
+        display_name: 'Kid 3',
+        role: 'child',
+        password: 'ValidPassword123!',
+        ha_key: 'son',
+      },
+    });
+    expect(dupHaRes.statusCode).toBe(302);
+    expect(dupHaRes.headers.location).toContain('err=Home+Assistant+key');
+
+    // Cannot demote the last remaining parent
+    await ctx.app.inject({
+      method: 'POST',
+      url: `/admin/members/${mum.id}`,
+      headers: { cookie: cookieHeader },
+      payload: {
+        _csrf: csrf,
+        display_name: mum.display_name,
+        role: 'child',
+      },
+    });
+    const lastParentRes = await ctx.app.inject({
+      method: 'POST',
+      url: `/admin/members/${dad.id}`,
+      headers: { cookie: cookieHeader },
+      payload: {
+        _csrf: csrf,
+        display_name: dad.display_name,
+        role: 'child',
+      },
+    });
+    expect(lastParentRes.statusCode).toBe(302);
+    expect(lastParentRes.headers.location).toContain('Cannot+demote');
+    expect(ctx.db.prepare('SELECT role FROM members WHERE id = ?').get(dad.id).role).toBe('parent');
+
+    // Duplicate trigger slug redirects with friendly error
+    const dupTriggerRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/admin/triggers',
+      headers: { cookie: cookieHeader },
+      payload: {
+        _csrf: csrf,
+        slug: 'dinner',
+        name: 'Dinner Again',
+        deadline_mode: 'immediate',
+      },
+    });
+    expect(dupTriggerRes.statusCode).toBe(302);
+    expect(dupTriggerRes.headers.location).toContain('already+exists');
+
+    // Editing a chore propagates title, due time, and requires_approval to open occurrences (not done history)
+    const dishChore = ctx.db
+      .prepare("SELECT * FROM chores WHERE title = 'Empty & fill the dishwasher'")
+      .get();
+    const openOcc = ctx.db
+      .prepare("SELECT * FROM occurrences WHERE chore_id = ? AND status = 'open' LIMIT 1")
+      .get(dishChore.id);
+    const doneOcc = ctx.db
+      .prepare(
+        "SELECT * FROM occurrences WHERE chore_id = ? AND status = 'open' AND id != ? LIMIT 1"
+      )
+      .get(dishChore.id, openOcc.id);
+    ctx.db.prepare("UPDATE occurrences SET status = 'done' WHERE id = ?").run(doneOcc.id);
+
+    const editChoreRes = await ctx.app.inject({
+      method: 'POST',
+      url: `/admin/chores/${dishChore.id}`,
+      headers: { cookie: cookieHeader },
+      payload: {
+        _csrf: csrf,
+        title: 'Dishwasher duty',
+        icon: '🫧',
+        assignment_type: 'rotate_weekly',
+        member_ids: [String(son.id), String(daughter.id)],
+        assign_week_offset: '0',
+        schedule_type: 'daily',
+        days: ['1', '2', '3', '4', '5'],
+        daily_appears: '06:00',
+        daily_due: '08:30',
+        overdue_impacts: ['notify_assignee', 'ha_lock_devices'],
+        requires_approval: '1',
+        pause_on_holiday: '1',
+      },
+    });
+    expect(editChoreRes.statusCode).toBe(302);
+    const syncedOpen = ctx.db.prepare('SELECT * FROM occurrences WHERE id = ?').get(openOcc.id);
+    expect(syncedOpen.title).toBe('Dishwasher duty');
+    expect(syncedOpen.icon).toBe('🫧');
+    expect(syncedOpen.requires_approval).toBe(1);
+    expect(syncedOpen.due_at).not.toBe(openOcc.due_at);
+
+    const untouchedDone = ctx.db.prepare('SELECT * FROM occurrences WHERE id = ?').get(doneOcc.id);
+    expect(untouchedDone.title).toBe('Empty & fill the dishwasher');
+
+    // Reassign conflict returns 409 instead of crashing
+    const { reassignOccurrence } = await import('../../src/services/occurrences.js');
+    ctx.db
+      .prepare(
+        `INSERT INTO occurrences (chore_id, member_id, period_key, title, appears_at, due_at, status)
+         VALUES (?, ?, 'conflict-key', 'Shared task', '2026-12-14T06:00:00.000Z', '2026-12-14T19:00:00.000Z', 'open')`
+      )
+      .run(dishChore.id, son.id);
+    const daughterConflict = ctx.db
+      .prepare(
+        `INSERT INTO occurrences (chore_id, member_id, period_key, title, appears_at, due_at, status)
+         VALUES (?, ?, 'conflict-key', 'Shared task', '2026-12-14T06:00:00.000Z', '2026-12-14T19:00:00.000Z', 'open')`
+      )
+      .run(dishChore.id, daughter.id);
+
+    const conflictRes = await reassignOccurrence(ctx.db, ctx.clock, {
+      occurrenceId: Number(daughterConflict.lastInsertRowid),
+      newMemberId: son.id,
+      parentMember: dad,
+    });
+    expect(conflictRes.ok).toBe(false);
+    expect(conflictRes.statusCode).toBe(409);
+  });
 });

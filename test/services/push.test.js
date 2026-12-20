@@ -214,4 +214,62 @@ describe('push & notifications service', () => {
 
     db.close();
   });
+
+  it('notifies all parents for QC submissions and sends parent-only overdue alerts during school hours', async () => {
+    const { notifyQcSubmitted } = await import('../../src/services/notifications.js');
+    // Tuesday 10:00 (inside child school hours)
+    const clock = createClock({ fixed: '2026-12-15T10:00:00' });
+    const db = openDatabase(':memory:', { tz: clock.tz, now: clock.now() });
+
+    db.prepare(
+      `INSERT INTO members (username, display_name, role, password_hash, attends_school, notify_on_completion, created_at)
+       VALUES ('mum', 'Mum', 'parent', 'hash', 0, 0, ?)`
+    ).run(clock.nowIso());
+    db.prepare(
+      `INSERT INTO members (username, display_name, role, password_hash, attends_school, created_at)
+       VALUES ('son', 'Son', 'child', 'hash', 1, ?)`
+    ).run(clock.nowIso());
+    const mum = db.prepare("SELECT * FROM members WHERE username = 'mum'").get();
+    const son = db.prepare("SELECT * FROM members WHERE username = 'son'").get();
+
+    const sent = [];
+    const pushService = createPushService(db, clock, {
+      sender: async (sub, payloadStr) => {
+        sent.push({ endpoint: sub.endpoint, payload: JSON.parse(payloadStr) });
+      },
+    });
+    pushService.saveSubscription(mum.id, {
+      endpoint: 'https://push.example/mum',
+      keys: { p256dh: 'p256', auth: 'auth' },
+    });
+    pushService.saveSubscription(son.id, {
+      endpoint: 'https://push.example/son',
+      keys: { p256dh: 'p256', auth: 'auth' },
+    });
+
+    await notifyQcSubmitted(pushService, son, { id: 101, title: 'Tidy bedroom' });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].endpoint).toBe('https://push.example/mum');
+    expect(sent[0].payload.title).toContain('Check needed');
+
+    // Overdue chore with notify_parents only should still alert Mum during Son's school hours
+    db.prepare(
+      `INSERT INTO chores (title, assignment_json, schedule_json, created_at, updated_at)
+       VALUES ('Music practice', '{"type":"member","member_id":2}', '{"type":"daily","days":[2],"appears":"06:00","due":"09:00"}', ?, ?)`
+    ).run(clock.nowIso(), clock.nowIso());
+    const choreId = db.prepare('SELECT id FROM chores LIMIT 1').get().id;
+    db.prepare(
+      `INSERT INTO occurrences (
+         chore_id, member_id, period_key, title, overdue_impacts_json, appears_at, due_at, status, notified_appear_at
+       ) VALUES (?, ?, '2026-12-15', 'Music practice', '["notify_parents"]', '2026-12-15T06:00:00.000Z', '2026-12-15T09:00:00.000Z', 'open', ?)`
+    ).run(choreId, son.id, clock.nowIso());
+
+    sent.length = 0;
+    await processDueNotifications(db, clock, pushService);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].endpoint).toBe('https://push.example/mum');
+    expect(sent[0].payload.title).toContain('Overdue');
+
+    db.close();
+  });
 });

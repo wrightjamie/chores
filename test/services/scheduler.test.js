@@ -118,4 +118,33 @@ describe('scheduler & occurrences integration', () => {
 
     db.close();
   });
+
+  it('cancels Monday-appeared weekly bin chores when a mid-week chore_pause starts on Tuesday', async () => {
+    const clock = createClock({ fixed: '2026-12-14T08:00:00' }); // Monday
+    const db = openDatabase(':memory:', { tz: clock.tz, now: clock.now() });
+    await seedDatabase(db, clock, { defaultPassword: 'TestPassword123!' });
+    const scheduler = createScheduler(db, clock);
+    await scheduler.tick();
+
+    const binChore = db.prepare("SELECT * FROM chores WHERE title = 'Empty living room bin'").get();
+    const beforePause = db
+      .prepare("SELECT * FROM occurrences WHERE chore_id = ? AND status = 'open'")
+      .all(binChore.id);
+    expect(beforePause).toHaveLength(1);
+
+    // Move to Tuesday and start a pause covering Tue-Fri
+    clock.setFixed('2026-12-15T09:00:00');
+    db.prepare(
+      "INSERT INTO holidays (type, label, start_date, end_date) VALUES ('chore_pause', 'Trip', '2026-12-15', '2026-12-18')"
+    ).run();
+    await scheduler.tick();
+
+    const afterPause = db
+      .prepare('SELECT status, cancel_reason FROM occurrences WHERE id = ?')
+      .get(beforePause[0].id);
+    expect(afterPause.status).toBe('cancelled');
+    expect(afterPause.cancel_reason).toBe('holiday');
+
+    db.close();
+  });
 });

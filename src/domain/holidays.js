@@ -45,6 +45,26 @@ export function shouldPauseChoreOnDate(chore, dateStr, holidays) {
 }
 
 /**
+ * Whether an open occurrence spanning [appearsDateStr, dueDateStr] should be paused
+ * given active holidays and `todayStr`. Trigger chores are never auto-paused.
+ *
+ * @param {{ pause_on_holiday?: number | boolean, pause_on_school_holiday?: number | boolean, schedule_type?: string }} chore
+ * @param {string} appearsDateStr YYYY-MM-DD
+ * @param {string} dueDateStr YYYY-MM-DD
+ * @param {string} todayStr YYYY-MM-DD
+ * @param {Array<{ type: string, start_date: string, end_date?: string | null }>} holidays
+ */
+export function shouldPauseOccurrenceWindow(chore, appearsDateStr, dueDateStr, todayStr, holidays) {
+  if (chore.schedule_type === 'trigger') return false;
+  if (shouldPauseChoreOnDate(chore, appearsDateStr, holidays)) return true;
+  if (shouldPauseChoreOnDate(chore, dueDateStr, holidays)) return true;
+  if (appearsDateStr <= todayStr && todayStr <= dueDateStr) {
+    if (shouldPauseChoreOnDate(chore, todayStr, holidays)) return true;
+  }
+  return false;
+}
+
+/**
  * Convert HH:MM string to minutes since midnight.
  * @param {string} hhmm
  */

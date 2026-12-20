@@ -6,7 +6,7 @@ import {
   prevRotationIndex,
   resolveAssignees,
 } from '../domain/assignment.js';
-import { shouldPauseChoreOnDate } from '../domain/holidays.js';
+import { shouldPauseChoreOnDate, shouldPauseOccurrenceWindow } from '../domain/holidays.js';
 import {
   approveByParent,
   canUndoByMember,
@@ -14,13 +14,17 @@ import {
   markDoneByMember,
   rejectByParent,
 } from '../domain/occurrences.js';
-import { generateScheduleWindowsForWeek, parseSchedule } from '../domain/schedule.js';
+import {
+  generateScheduleWindowsForWeek,
+  parseSchedule,
+  resolveLocalTime,
+} from '../domain/schedule.js';
 import {
   computeTriggerLiveAt,
   parseTriggerDeadline,
   resolveTriggerDeadline,
 } from '../domain/triggers.js';
-import { getWeekIndex, getWeekKey } from '../domain/weeks.js';
+import { getWeekDates, getWeekIndex, getWeekKey } from '../domain/weeks.js';
 import { logEvent } from './events.js';
 import {
   notifyQcApproved,
@@ -143,7 +147,7 @@ export function applyHolidaysToOpenOccurrences(db, clock) {
 
   const openOccs = db
     .prepare(
-      `SELECT o.id, o.appears_at, c.pause_on_holiday, c.pause_on_school_holiday, c.schedule_json
+      `SELECT o.id, o.appears_at, o.due_at, c.pause_on_holiday, c.pause_on_school_holiday, c.schedule_json
        FROM occurrences o
        JOIN chores c ON c.id = o.chore_id
        WHERE o.status = 'open' AND o.trigger_run_id IS NULL`
@@ -163,20 +167,104 @@ export function applyHolidaysToOpenOccurrences(db, clock) {
       } catch {
         scheduleType = 'daily';
       }
-      const occDateStr = DateTime.fromISO(occ.appears_at, { zone: clock.tz }).toISODate();
-      // Only cancel occurrences for today or future dates if paused
-      const checkDate = occDateStr < todayStr ? todayStr : occDateStr;
-      if (shouldPauseChoreOnDate({ ...occ, schedule_type: scheduleType }, checkDate, holidays)) {
-        // Only cancel if holiday is active on occDateStr itself
-        if (shouldPauseChoreOnDate({ ...occ, schedule_type: scheduleType }, occDateStr, holidays)) {
-          cancelStmt.run(occ.id);
-          cancelled += 1;
-        }
+      const appearsDateStr = DateTime.fromISO(occ.appears_at, { zone: clock.tz }).toISODate();
+      const dueDateStr = DateTime.fromISO(occ.due_at, { zone: clock.tz }).toISODate();
+      if (
+        shouldPauseOccurrenceWindow(
+          { ...occ, schedule_type: scheduleType },
+          appearsDateStr,
+          dueDateStr,
+          todayStr,
+          holidays
+        )
+      ) {
+        cancelStmt.run(occ.id);
+        cancelled += 1;
       }
     }
   });
   tx();
   return cancelled;
+}
+
+/**
+ * Propagate chore edits (title, icon, overdue rules, approval flag, and schedule times)
+ * to currently open non-trigger occurrences without touching completed history.
+ *
+ * @param {import('better-sqlite3').Database} db
+ * @param {ReturnType<import('../clock.js').createClock>} clock
+ * @param {object} chore
+ */
+export function syncOpenOccurrencesForChore(db, clock, chore) {
+  let schedule = null;
+  try {
+    schedule = parseSchedule(chore.schedule_json);
+  } catch {
+    schedule = null;
+  }
+
+  const openOccs = db
+    .prepare(
+      "SELECT * FROM occurrences WHERE chore_id = ? AND status = 'open' AND trigger_run_id IS NULL"
+    )
+    .all(chore.id);
+
+  if (openOccs.length === 0) return 0;
+
+  const updateFull = db.prepare(
+    `UPDATE occurrences
+     SET title = ?,
+         icon = ?,
+         overdue_impacts_json = ?,
+         overdue_ha_action = ?,
+         requires_approval = ?,
+         appears_at = ?,
+         due_at = ?
+     WHERE id = ?`
+  );
+
+  let updated = 0;
+  const tx = db.transaction(() => {
+    for (const occ of openOccs) {
+      let appearsAt = occ.appears_at;
+      let dueAt = occ.due_at;
+
+      if (schedule && /^\d{4}-\d{2}-\d{2}$/.test(occ.period_key)) {
+        try {
+          if (schedule.type === 'daily') {
+            appearsAt = resolveLocalTime(occ.period_key, schedule.appears, clock.tz)
+              .toUTC()
+              .toISO();
+            dueAt = resolveLocalTime(occ.period_key, schedule.due, clock.tz).toUTC().toISO();
+          } else if (schedule.type === 'every_n_weeks') {
+            const weekDates = getWeekDates(occ.period_key, clock.tz);
+            const appearsDateStr = weekDates[schedule.appears.day - 1];
+            const dueDateStr = weekDates[schedule.due.day - 1];
+            appearsAt = resolveLocalTime(appearsDateStr, schedule.appears.time, clock.tz)
+              .toUTC()
+              .toISO();
+            dueAt = resolveLocalTime(dueDateStr, schedule.due.time, clock.tz).toUTC().toISO();
+          }
+        } catch {
+          // Keep existing timestamps if period_key doesn't match the new schedule shape
+        }
+      }
+
+      const info = updateFull.run(
+        chore.title,
+        chore.icon,
+        chore.overdue_impacts_json,
+        chore.overdue_ha_action,
+        chore.requires_approval,
+        appearsAt,
+        dueAt,
+        occ.id
+      );
+      if (info.changes > 0) updated += 1;
+    }
+  });
+  tx();
+  return updated;
 }
 
 /**
@@ -586,8 +674,26 @@ export async function reassignOccurrence(
   if (!occ) {
     return { ok: false, statusCode: 404, error: 'Occurrence not found' };
   }
+  if (occ.status !== 'open' && occ.status !== 'pending_approval') {
+    return { ok: false, statusCode: 409, error: 'Only open occurrences can be reassigned' };
+  }
+  const targetMember = db.prepare('SELECT id FROM members WHERE id = ?').get(newMemberId);
+  if (!targetMember) {
+    return { ok: false, statusCode: 404, error: 'Target member not found' };
+  }
   const oldMemberId = occ.member_id;
   if (oldMemberId === newMemberId) return { ok: true, occurrence: occ };
+
+  const conflict = db
+    .prepare('SELECT id FROM occurrences WHERE chore_id = ? AND member_id = ? AND period_key = ?')
+    .get(occ.chore_id, newMemberId, occ.period_key);
+  if (conflict) {
+    return {
+      ok: false,
+      statusCode: 409,
+      error: 'That member already has this chore for the same period',
+    };
+  }
 
   db.prepare('UPDATE occurrences SET member_id = ? WHERE id = ?').run(newMemberId, occ.id);
   logEvent(db, clock, {

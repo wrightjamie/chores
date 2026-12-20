@@ -259,14 +259,18 @@ export function registerAdminDashboardRoutes(
         deadlineOverride = { mode: 'time', value: String(request.body.deadline_time) };
       }
 
-      await fireTrigger(db, clock, {
-        slug: request.params.slug,
-        firedBy: request.member.username,
-        warningMinutesOverride: warningOverride,
-        deadlineOverride,
-        pushService,
-        lockSyncFn,
-      });
+      try {
+        await fireTrigger(db, clock, {
+          slug: request.params.slug,
+          firedBy: request.member.username,
+          warningMinutesOverride: warningOverride,
+          deadlineOverride,
+          pushService,
+          lockSyncFn,
+        });
+      } catch {
+        return reply.redirect('/admin');
+      }
       return reply.redirect('/admin');
     }
   );
@@ -329,7 +333,11 @@ export function registerAdminDashboardRoutes(
       } else if (preset === 'until_resumed' && type === 'chore_pause') {
         endDate = null;
       } else if (preset === 'custom' && request.body?.return_date) {
-        endDate = computeHolidayEndDateFromReturnDate(String(request.body.return_date));
+        try {
+          endDate = computeHolidayEndDateFromReturnDate(String(request.body.return_date));
+        } catch {
+          return reply.redirect('/admin');
+        }
         if (endDate < startDate) endDate = startDate;
       }
 

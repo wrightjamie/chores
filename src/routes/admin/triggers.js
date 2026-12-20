@@ -13,8 +13,15 @@ function parseDeadlineFromBody(body) {
   return parseTriggerDeadline({ mode: 'immediate' });
 }
 
+function formatTriggerError(err) {
+  if (Array.isArray(err?.issues) && err.issues.length > 0) {
+    return err.issues.map((i) => i.message).join('; ');
+  }
+  return err?.message || 'Invalid trigger details';
+}
+
 export function registerAdminTriggersRoutes(app, { db, clock }) {
-  app.get('/admin/triggers', { preHandler: requireParent }, async (_request, reply) => {
+  app.get('/admin/triggers', { preHandler: requireParent }, async (request, reply) => {
     const triggers = db.prepare('SELECT * FROM triggers ORDER BY sort_order ASC, id ASC').all();
     const triggerChores = db
       .prepare('SELECT * FROM chores WHERE active = 1 ORDER BY sort_order ASC, id ASC')
@@ -42,6 +49,7 @@ export function registerAdminTriggersRoutes(app, { db, clock }) {
         choreIds: itemsByTrigger.get(t.id) || [],
       })),
       triggerChores,
+      errorMsg: request.query?.err ? String(request.query.err) : null,
     });
   });
 
@@ -55,9 +63,22 @@ export function registerAdminTriggersRoutes(app, { db, clock }) {
         .toLowerCase()
         .replace(/[^a-z0-9_-]/g, '-');
       const name = String(b.name || '').trim();
-      if (!slug || !name) return reply.redirect('/admin/triggers');
+      if (!slug || !name) {
+        return reply.redirect('/admin/triggers?err=Slug+and+name+are+required');
+      }
 
-      const deadline = parseDeadlineFromBody(b);
+      const existing = db.prepare('SELECT id FROM triggers WHERE slug = ?').get(slug);
+      if (existing) {
+        return reply.redirect('/admin/triggers?err=A+trigger+with+that+slug+already+exists');
+      }
+
+      let deadline;
+      try {
+        deadline = parseDeadlineFromBody(b);
+      } catch (err) {
+        return reply.redirect(`/admin/triggers?err=${encodeURIComponent(formatTriggerError(err))}`);
+      }
+
       const info = db
         .prepare(
           `INSERT INTO triggers (
@@ -101,14 +122,25 @@ export function registerAdminTriggersRoutes(app, { db, clock }) {
     async (request, reply) => {
       const id = Number(request.params.id);
       const b = request.body || {};
-      const deadline = parseDeadlineFromBody(b);
+      const name = String(b.name || '').trim();
+      if (!name) {
+        return reply.redirect('/admin/triggers?err=Name+is+required');
+      }
+
+      let deadline;
+      try {
+        deadline = parseDeadlineFromBody(b);
+      } catch (err) {
+        return reply.redirect(`/admin/triggers?err=${encodeURIComponent(formatTriggerError(err))}`);
+      }
+
       db.prepare(
         `UPDATE triggers SET
            name = ?, icon = ?, warning_minutes = ?, warning_title = ?, warning_body = ?,
            deadline_json = ?, notify_parents = ?, active = ?
          WHERE id = ?`
       ).run(
-        String(b.name || '').trim(),
+        name,
         String(b.icon || '🔔').trim() || '🔔',
         Math.max(0, Number(b.warning_minutes || 0)),
         String(b.warning_title || '').trim(),

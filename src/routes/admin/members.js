@@ -115,6 +115,16 @@ export function registerAdminMembersRoutes(app, { db, clock, pushService }) {
         return reply.redirect('/admin/members?err=Username+already+exists');
       }
 
+      if (haKey) {
+        const dupHa = db.prepare('SELECT id FROM members WHERE ha_key = ?').get(haKey);
+        if (dupHa) {
+          return reply.redirect('/admin/members?err=Home+Assistant+key+already+in+use');
+        }
+      }
+
+      const rawColour = String(b.colour || '').trim();
+      const colour = /^#[0-9a-fA-F]{6}$/.test(rawColour) ? rawColour : '#3b82f6';
+
       const hash = await hashPassword(password);
       const info = db
         .prepare(
@@ -131,7 +141,7 @@ export function registerAdminMembersRoutes(app, { db, clock, pushService }) {
           haKey,
           b.attends_school ? 1 : 0,
           b.notify_on_completion ? 1 : 0,
-          String(b.colour || '#3b82f6'),
+          colour,
           String(b.avatar_emoji || '🙂'),
           Number(b.sort_order || 0),
           clock.nowIso()
@@ -159,6 +169,27 @@ export function registerAdminMembersRoutes(app, { db, clock, pushService }) {
       const role = b.role === 'parent' ? 'parent' : 'child';
       const haKey = String(b.ha_key || '').trim() || null;
 
+      if (existing.role === 'parent' && role !== 'parent') {
+        const parentCount = db
+          .prepare("SELECT COUNT(*) AS cnt FROM members WHERE role = 'parent'")
+          .get().cnt;
+        if (parentCount <= 1) {
+          return reply.redirect('/admin/members?err=Cannot+demote+the+only+parent+account');
+        }
+      }
+
+      if (haKey) {
+        const dupHa = db
+          .prepare('SELECT id FROM members WHERE ha_key = ? AND id != ?')
+          .get(haKey, id);
+        if (dupHa) {
+          return reply.redirect('/admin/members?err=Home+Assistant+key+already+in+use');
+        }
+      }
+
+      const rawColour = String(b.colour || '').trim();
+      const colour = /^#[0-9a-fA-F]{6}$/.test(rawColour) ? rawColour : existing.colour;
+
       db.prepare(
         `UPDATE members SET
            display_name = ?, role = ?, ha_key = ?, attends_school = ?,
@@ -170,7 +201,7 @@ export function registerAdminMembersRoutes(app, { db, clock, pushService }) {
         haKey,
         b.attends_school ? 1 : 0,
         b.notify_on_completion ? 1 : 0,
-        String(b.colour || existing.colour),
+        colour,
         String(b.avatar_emoji || existing.avatar_emoji),
         Number(b.sort_order ?? existing.sort_order),
         id

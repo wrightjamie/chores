@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   isNotificationHeld,
   shouldPauseChoreOnDate,
+  shouldPauseOccurrenceWindow,
   computeHolidayEndDateFromReturnDate,
   computeReturnDateFromEndDate,
   computeEndDateUntilNextMonday,
@@ -99,6 +100,47 @@ describe('holidays & school hours domain', () => {
         { pause_on_holiday: 1, schedule_type: 'trigger' },
         '2026-12-25',
         pauseHolidays
+      )
+    ).toBe(false);
+  });
+
+  it('pauses in-progress weekly occurrence windows when a mid-week chore_pause overlaps due date or today', () => {
+    const midWeekPause = [
+      { type: 'chore_pause', start_date: '2026-12-15', end_date: '2026-12-18' },
+    ];
+    // Weekly chore appeared Mon 14 Dec, due Thu 17 Dec; today is Tue 15 Dec
+    expect(
+      shouldPauseOccurrenceWindow(
+        { pause_on_holiday: 1, schedule_type: 'every_n_weeks' },
+        '2026-12-14',
+        '2026-12-17',
+        '2026-12-15',
+        midWeekPause
+      )
+    ).toBe(true);
+
+    // Trigger chore is never auto-paused
+    expect(
+      shouldPauseOccurrenceWindow(
+        { pause_on_holiday: 1, schedule_type: 'trigger' },
+        '2026-12-14',
+        '2026-12-17',
+        '2026-12-15',
+        midWeekPause
+      )
+    ).toBe(false);
+
+    // Non-overlapping pause next week does not cancel this week's chore
+    const nextWeekPause = [
+      { type: 'chore_pause', start_date: '2026-12-21', end_date: '2026-12-27' },
+    ];
+    expect(
+      shouldPauseOccurrenceWindow(
+        { pause_on_holiday: 1, schedule_type: 'every_n_weeks' },
+        '2026-12-14',
+        '2026-12-17',
+        '2026-12-15',
+        nextWeekPause
       )
     ).toBe(false);
   });

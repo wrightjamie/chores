@@ -110,8 +110,14 @@ export async function processDueNotifications(db, clock, pushService) {
 
     if (dailyOccs.length > 0) {
       const first = dailyOccs[0];
+      const appearTitle =
+        nowDt.hour < 12
+          ? '☀️ Morning chores'
+          : nowDt.hour < 17
+            ? '📋 Afternoon chores'
+            : '🌙 Evening chores';
       const payload = {
-        title: '☀️ Morning chores',
+        title: appearTitle,
         body:
           dailyOccs.length === 1
             ? `${first.title} · ${totalOutstanding} outstanding`
@@ -230,17 +236,22 @@ export async function processDueNotifications(db, clock, pushService) {
       tz,
     });
 
-    const assigneeNotifyList = occs.filter((o) =>
-      parseImpacts(o.overdue_impacts_json).includes('notify_assignee')
-    );
-    const parentsNotifyList = occs.filter((o) =>
-      parseImpacts(o.overdue_impacts_json).includes('notify_parents')
-    );
+    // Defer occurrences that need an assignee push while the member is in school/quiet hours.
+    // Occurrences with only notify_parents (or neither) proceed immediately.
+    const readyOccs = heldForMember
+      ? occs.filter((o) => !parseImpacts(o.overdue_impacts_json).includes('notify_assignee'))
+      : occs;
 
-    // If held for assignee during school/quiet hours, defer assignee push until window ends
-    if (heldForMember && assigneeNotifyList.length > 0) {
+    if (readyOccs.length === 0) {
       continue;
     }
+
+    const assigneeNotifyList = readyOccs.filter((o) =>
+      parseImpacts(o.overdue_impacts_json).includes('notify_assignee')
+    );
+    const parentsNotifyList = readyOccs.filter((o) =>
+      parseImpacts(o.overdue_impacts_json).includes('notify_parents')
+    );
 
     if (assigneeNotifyList.length > 0) {
       const hasLock = assigneeNotifyList.some(
@@ -288,7 +299,7 @@ export async function processDueNotifications(db, clock, pushService) {
     }
 
     const markOverdue = db.prepare('UPDATE occurrences SET notified_overdue_at = ? WHERE id = ?');
-    for (const o of occs) {
+    for (const o of readyOccs) {
       markOverdue.run(nowIso, o.id);
     }
   }
@@ -362,7 +373,7 @@ export async function notifyQcSubmitted(pushService, member, occ) {
         { action: 'open', title: 'Open' },
       ],
     },
-    { onlyNotifyOnCompletion: true }
+    { onlyNotifyOnCompletion: false }
   );
 }
 

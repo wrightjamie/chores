@@ -5,8 +5,18 @@ import { VALID_OVERDUE_IMPACTS } from '../../domain/locks.js';
 import { parseSchedule, previewChoreNextWeeks } from '../../domain/schedule.js';
 import { getWeekKey } from '../../domain/weeks.js';
 import { logEvent } from '../../services/events.js';
-import { deactivateChoreFutureOccurrences } from '../../services/occurrences.js';
+import {
+  deactivateChoreFutureOccurrences,
+  syncOpenOccurrencesForChore,
+} from '../../services/occurrences.js';
 import { requireParent } from '../helpers.js';
+
+function formatErrorMessage(err) {
+  if (Array.isArray(err?.issues) && err.issues.length > 0) {
+    return err.issues.map((i) => i.message).join('; ');
+  }
+  return err?.message || 'Invalid chore settings';
+}
 
 function parseChoreFormBody(body) {
   const title = String(body.title || '').trim();
@@ -74,10 +84,17 @@ function parseChoreFormBody(body) {
   const overdueImpacts = rawImpacts.filter((i) => VALID_OVERDUE_IMPACTS.includes(i));
   const overdueHaAction = String(body.overdue_ha_action || '').trim() || null;
   const requiresApproval = body.requires_approval ? 1 : 0;
-  const reminderMinutesBefore =
+  const rawReminder =
     body.reminder_minutes_before !== undefined && body.reminder_minutes_before !== ''
       ? Number(body.reminder_minutes_before)
       : null;
+  if (
+    rawReminder !== null &&
+    (!Number.isInteger(rawReminder) || rawReminder < 0 || rawReminder > 1440)
+  ) {
+    throw new Error('Reminder minutes must be a whole number between 0 and 1440');
+  }
+  const reminderMinutesBefore = rawReminder;
   const pauseOnHoliday = body.pause_on_holiday ? 1 : 0;
   const pauseOnSchoolHoliday = body.pause_on_school_holiday ? 1 : 0;
   const sortOrder = Number(body.sort_order || 0);
@@ -179,7 +196,7 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
           chore: null,
           members,
           preview: [],
-          errorMsg: err.message,
+          errorMsg: formatErrorMessage(err),
         });
       }
     }
@@ -256,6 +273,8 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
           clock.nowIso(),
           id
         );
+        const updatedChore = db.prepare('SELECT * FROM chores WHERE id = ?').get(id);
+        syncOpenOccurrencesForChore(db, clock, updatedChore);
         logEvent(db, clock, {
           actor: request.member.username,
           type: 'chore_updated',
@@ -274,7 +293,7 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
           },
           members,
           preview: [],
-          errorMsg: err.message,
+          errorMsg: formatErrorMessage(err),
         });
       }
     }

@@ -40,10 +40,14 @@ export function registerAdminHolidaysRoutes(app, { db, clock, scheduler }) {
       const startDate = String(b.start_date || clock.now().toISODate());
 
       let endDate = null;
-      if (b.return_date) {
-        endDate = computeHolidayEndDateFromReturnDate(String(b.return_date));
-      } else if (b.end_date) {
-        endDate = String(b.end_date);
+      try {
+        if (b.return_date) {
+          endDate = computeHolidayEndDateFromReturnDate(String(b.return_date));
+        } else if (b.end_date) {
+          endDate = String(b.end_date);
+        }
+      } catch {
+        return reply.redirect('/admin/holidays');
       }
 
       db.prepare(

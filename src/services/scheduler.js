@@ -6,6 +6,7 @@ import {
   generateOccurrencesForCurrentWeek,
   promotePendingTriggerRuns,
 } from './occurrences.js';
+import { expireStaleTrades } from './trades.js';
 
 /**
  * Delete expired sessions, audit events older than 90 days, and push test logs older than 30 days.
@@ -60,6 +61,9 @@ export function createScheduler(
 
       // 3. Generate daily and every_n_weeks occurrences for today through Sunday
       generateOccurrencesForCurrentWeek(db, clock);
+
+      // 3b. Expire pending chore trades whose occurrences are no longer open or became overdue
+      expireStaleTrades(db, clock);
 
       // 4. Promote pending trigger runs whose live_at <= now
       await promotePendingTriggerRuns(db, clock, {

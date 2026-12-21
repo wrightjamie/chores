@@ -9,6 +9,7 @@ A self-hosted family chores & to-do web app built with Node.js 22, Fastify 5, SQ
 - **Quality Control**: optional per-chore `requires_approval` so a parent must approve before completion counts or devices unlock.
 - **Configurable overdue impacts**: `notify_assignee`, `notify_parents`, `ha_lock_devices`, `ha_webhook` custom actions, or visual-only.
 - **Web Push & PWA**: installable home-screen app (`manifest.webmanifest` + `sw.js`), `✅ Done` / `✅ Approve` notification actions, app badge count, and quiet hours / weekday school-hours suppression (bypassed during a School Holiday).
+- **Chore Trading**: trade non-overdue chores with another family member (chore-for-chore swap or one-way favour with an optional note, accepted directly and logged in History).
 - **Home Assistant integration**: outbound webhook on lock state change & reconciliation + inbound `/api/v1/status` and `/api/v1/triggers/:slug/fire` (`/cancel`) endpoints.
 
 ## Environment Variables

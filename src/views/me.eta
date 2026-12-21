@@ -12,6 +12,7 @@
   data-me-page
   data-outstanding="<%= remaining %>"
   data-pending-count="<%= s.waitingCheck.length %>"
+  data-incoming-trades="<%= it.trades.incomingPending.length %>"
 >
   <div class="me-hero-top">
     <div class="me-identity">
@@ -68,6 +69,12 @@
     <div class="alert alert-success" role="status">✅ <%= it.pushMsg %></div>
   <% } %>
 
+  <% if (it.tradeErr) { %>
+    <div class="alert alert-danger" role="alert">❌ <%= it.tradeErr %></div>
+  <% } else if (it.tradeMsg) { %>
+    <div class="alert alert-success" role="status">🤝 <%= it.tradeMsg %></div>
+  <% } %>
+
   <% if (it.pendingTestPush) { %>
     <div class="alert alert-info" role="region" aria-label="Test notification confirmation">
       <span>🔔 Test notification sent <%= it.pendingTestPush.sentAtHuman %> — did you receive it?</span>
@@ -99,6 +106,77 @@
   <% } %>
 </section>
 
+<% if (it.trades.incomingPending.length > 0) { %>
+<section class="card trade-card" aria-labelledby="incoming-trades-heading">
+  <h2 id="incoming-trades-heading">🤝 Incoming Trade Offers (<%= it.trades.incomingPending.length %>)</h2>
+  <ul class="trade-list">
+    <% for (const t of it.trades.incomingPending) { %>
+      <li class="trade-item">
+        <div>
+          <p>
+            <strong><%= t.from_emoji %> <%= t.from_name %></strong>
+            <% if (t.requested_occurrence_id) { %>
+              wants to swap <strong><%= t.offered_icon %> <%= t.offered_title %></strong>
+              <span class="muted small">(due <%= t.offeredDueHuman %>)</span>
+              for your <strong><%= t.requested_icon %> <%= t.requested_title %></strong>
+              <span class="muted small">(due <%= t.requestedDueHuman %>)</span>
+            <% } else { %>
+              asked if you’ll take <strong><%= t.offered_icon %> <%= t.offered_title %></strong>
+              <span class="muted small">(due <%= t.offeredDueHuman %> · favour / offer)</span>
+            <% } %>
+          </p>
+          <% if (t.note) { %>
+            <p class="trade-note">💬 “<%= t.note %>”</p>
+          <% } %>
+        </div>
+        <div class="actions-cell">
+          <form action="/me/trades/<%= t.id %>/accept" method="post" class="inline-form">
+            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+            <button type="submit" class="btn btn-primary btn-sm">✅ Accept</button>
+          </form>
+          <form action="/me/trades/<%= t.id %>/decline" method="post" class="inline-form">
+            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+            <button type="submit" class="btn btn-secondary btn-sm">❌ Decline</button>
+          </form>
+        </div>
+      </li>
+    <% } %>
+  </ul>
+</section>
+<% } %>
+
+<% if (it.trades.outgoingPending.length > 0) { %>
+<section class="card trade-card" aria-labelledby="outgoing-trades-heading">
+  <h2 id="outgoing-trades-heading">⏳ Pending Trades You Sent (<%= it.trades.outgoingPending.length %>)</h2>
+  <ul class="trade-list">
+    <% for (const t of it.trades.outgoingPending) { %>
+      <li class="trade-item">
+        <div>
+          <p>
+            Waiting on <strong><%= t.to_emoji %> <%= t.to_name %></strong>:
+            <strong><%= t.offered_icon %> <%= t.offered_title %></strong>
+            <% if (t.requested_occurrence_id) { %>
+              ⇄ <strong><%= t.requested_icon %> <%= t.requested_title %></strong>
+            <% } else { %>
+              <span class="muted small">(favour / offer)</span>
+            <% } %>
+          </p>
+          <% if (t.note) { %>
+            <p class="trade-note">💬 “<%= t.note %>”</p>
+          <% } %>
+        </div>
+        <form action="/me/trades/<%= t.id %>/cancel" method="post" class="inline-form">
+          <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+          <button type="submit" class="btn btn-secondary btn-sm">Cancel</button>
+        </form>
+      </li>
+    <% } %>
+  </ul>
+</section>
+<% } %>
+
+<% const canTradeAny = it.trades.partners.length > 0; %>
+
 <% if (s.overdue.length > 0) { %>
 <section class="chore-section" id="overdue-section" aria-labelledby="overdue-heading">
   <h2 id="overdue-heading" class="heading-danger">Overdue (<span data-section-count><%= s.overdue.length %></span>)</h2>
@@ -115,7 +193,13 @@
   <p class="muted card" id="today-empty" <%= s.dueToday.length === 0 ? '' : 'hidden' %>>Nothing else due today 🎉</p>
   <ul class="chore-list" id="today-list" <%= s.dueToday.length === 0 ? 'hidden' : '' %>>
     <% for (const occ of s.dueToday) { %>
-      <%~ include('./components/chore-row.eta', { occ, variant: 'default', csrfToken: it.csrfToken }) %>
+      <%~ include('./components/chore-row.eta', {
+        occ,
+        variant: 'default',
+        canTrade: canTradeAny,
+        pendingTrade: it.trades.pendingOfferedIds.has(occ.id),
+        csrfToken: it.csrfToken
+      }) %>
     <% } %>
   </ul>
 </section>
@@ -137,7 +221,14 @@
     </summary>
     <ul class="chore-list">
       <% for (const occ of s.thisWeek) { %>
-        <%~ include('./components/chore-row.eta', { occ, variant: 'default', btnStyle: 'btn-secondary', csrfToken: it.csrfToken }) %>
+        <%~ include('./components/chore-row.eta', {
+          occ,
+          variant: 'default',
+          btnStyle: 'btn-secondary',
+          canTrade: canTradeAny,
+          pendingTrade: it.trades.pendingOfferedIds.has(occ.id),
+          csrfToken: it.csrfToken
+        }) %>
       <% } %>
     </ul>
   </details>
@@ -152,5 +243,52 @@
     <% } %>
   </ul>
 </section>
+
+<% if (canTradeAny) { %>
+<dialog id="trade-dialog" closedby="any" aria-labelledby="trade-dialog-title">
+  <h1 id="trade-dialog-title">🤝 Trade Chore</h1>
+  <p class="muted" data-trade-summary>Offer one of your chores to swap or hand over.</p>
+  <form action="/me/trades" method="post" class="stack-form">
+    <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+    <input type="hidden" name="offered_occurrence_id" value="" data-trade-offered-id>
+    <div class="field">
+      <label for="trade-partner-select">Trade with</label>
+      <select id="trade-partner-select" name="to_member_id" data-trade-partner required>
+        <% for (const p of it.trades.partners) { %>
+          <option value="<%= p.id %>"><%= p.avatar_emoji %> <%= p.display_name %></option>
+        <% } %>
+      </select>
+    </div>
+    <div class="field">
+      <label for="trade-requested-select">Ask for in return (optional)</label>
+      <select id="trade-requested-select" name="requested_occurrence_id" data-trade-requested>
+        <option value="">No chore in return (favour / other offer)</option>
+        <% for (const p of it.trades.partners) { %>
+          <% for (const po of p.occurrences) { %>
+            <option value="<%= po.id %>" data-owner-id="<%= p.id %>">
+              <%= p.display_name %>: <%= po.icon %> <%= po.title %> (due <%= po.dueHuman %>)
+            </option>
+          <% } %>
+        <% } %>
+      </select>
+    </div>
+    <div class="field">
+      <label for="trade-note-input">Note or offer (optional)</label>
+      <input
+        type="text"
+        id="trade-note-input"
+        name="note"
+        maxlength="200"
+        placeholder="e.g. I'll give you my chocolate bar!"
+        data-trade-note
+      >
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-secondary" data-dialog-close="trade-dialog">Cancel</button>
+      <button type="submit" class="btn btn-primary">🤝 Send Trade Offer</button>
+    </div>
+  </form>
+</dialog>
+<% } %>
 
 <p class="me-history-link"><a href="/me/history" class="btn btn-secondary btn-sm">View 14-day history</a></p>

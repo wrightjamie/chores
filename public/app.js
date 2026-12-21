@@ -640,8 +640,11 @@
             syncHeaderBadge(data.outstandingCount, data.overdue > 0);
             const prevOutstanding = Number(meHero.getAttribute('data-outstanding') || 0);
             const prevPending = Number(meHero.getAttribute('data-pending-count') || 0);
+            const prevIncomingTrades = Number(meHero.getAttribute('data-incoming-trades') || 0);
             if (
-              (data.outstandingCount !== prevOutstanding || data.pendingApproval !== prevPending) &&
+              (data.outstandingCount !== prevOutstanding ||
+                data.pendingApproval !== prevPending ||
+                data.incomingTradesCount !== prevIncomingTrades) &&
               !isUserBusy()
             ) {
               window.location.reload();
@@ -751,7 +754,54 @@
     });
   }
 
-  // 10. Accessible :user-invalid ARIA sync (Modern Web Guidance)
+  // 10b. Chore Trading Dialog & Partner Chore Filtering
+  const tradeDialog = document.getElementById('trade-dialog');
+  if (tradeDialog) {
+    const offeredIdInput = tradeDialog.querySelector('[data-trade-offered-id]');
+    const summaryEl = tradeDialog.querySelector('[data-trade-summary]');
+    const partnerSelect = tradeDialog.querySelector('[data-trade-partner]');
+    const requestedSelect = tradeDialog.querySelector('[data-trade-requested]');
+    const noteInput = tradeDialog.querySelector('[data-trade-note]');
+
+    const syncTradePartnerOptions = () => {
+      if (!partnerSelect || !requestedSelect) return;
+      const partnerId = partnerSelect.value;
+      const opts = requestedSelect.querySelectorAll('option[data-owner-id]');
+      for (const opt of opts) {
+        const hide = opt.getAttribute('data-owner-id') !== partnerId;
+        opt.hidden = hide;
+        opt.disabled = hide;
+      }
+    };
+
+    partnerSelect?.addEventListener('change', () => {
+      if (requestedSelect) requestedSelect.value = '';
+      syncTradePartnerOptions();
+    });
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-trade-open]');
+      if (!btn) return;
+      const occId = btn.getAttribute('data-trade-occ-id') || '';
+      const occTitle = btn.getAttribute('data-trade-occ-title') || 'Chore';
+      const occIcon = btn.getAttribute('data-trade-occ-icon') || '✅';
+      const occDue = btn.getAttribute('data-trade-occ-due') || '';
+      if (offeredIdInput) offeredIdInput.value = occId;
+      if (summaryEl) {
+        summaryEl.textContent = `Offering: ${occIcon} ${occTitle}${occDue ? ` (due ${occDue})` : ''}`;
+      }
+      if (noteInput) noteInput.value = '';
+      if (requestedSelect) requestedSelect.value = '';
+      syncTradePartnerOptions();
+      if (typeof tradeDialog.showModal === 'function') {
+        tradeDialog.showModal();
+      }
+    });
+
+    syncTradePartnerOptions();
+  }
+
+  // 11. Accessible :user-invalid ARIA sync (Modern Web Guidance)
   const syncAria = (el) => {
     if (!el.matches?.('input, select, textarea')) return;
     const invalid = el.matches(':user-invalid');

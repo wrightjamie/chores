@@ -32,9 +32,26 @@
       </form>
     <% } %>
   <% } else { %>
-    <form action="/me/occurrences/<%= occ.id %>/done" method="post" data-done-form>
-      <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-      <button type="submit" class="btn <%= variant === 'overdue' ? 'btn-danger' : (it.btnStyle || 'btn-primary') %> btn-tick">Done</button>
-    </form>
+    <div class="chore-actions">
+      <% if (variant === 'default' && it.canTrade) { %>
+        <% if (it.pendingTrade) { %>
+          <span class="badge">🤝 Trade pending</span>
+        <% } else { %>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            data-trade-open
+            data-trade-occ-id="<%= occ.id %>"
+            data-trade-occ-title="<%= occ.title %>"
+            data-trade-occ-icon="<%= occ.icon %>"
+            data-trade-occ-due="<%= occ.dueHuman %>"
+          >🤝 Trade</button>
+        <% } %>
+      <% } %>
+      <form action="/me/occurrences/<%= occ.id %>/done" method="post" data-done-form>
+        <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+        <button type="submit" class="btn <%= variant === 'overdue' ? 'btn-danger' : (it.btnStyle || 'btn-primary') %> btn-tick">Done</button>
+      </form>
+    </div>
   <% } %>
 </li>

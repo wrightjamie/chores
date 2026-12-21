@@ -420,6 +420,58 @@ export async function notifyWebhookFailing(pushService, errorMessage) {
   );
 }
 
+export async function notifyTradeProposed(
+  pushService,
+  toMemberId,
+  { fromName, offeredTitle, requestedTitle, note, tradeId }
+) {
+  const offerSummary = requestedTitle
+    ? `${fromName} wants to swap "${offeredTitle}" for your "${requestedTitle}".`
+    : `${fromName} asked you to take "${offeredTitle}".`;
+  const body = note ? `${offerSummary} Note: ${note}` : offerSummary;
+  await pushService.sendPushToMember(toMemberId, {
+    title: '🤝 New chore trade offer',
+    body,
+    tag: `trade-${tradeId}`,
+    data: { url: '/me' },
+    actions: [{ action: 'open', title: 'View offer' }],
+  });
+}
+
+export async function notifyTradeAccepted(
+  pushService,
+  fromMemberId,
+  { toName, offeredTitle, requestedTitle, tradeId }
+) {
+  const body = requestedTitle
+    ? `${toName} swapped "${requestedTitle}" for your "${offeredTitle}".`
+    : `${toName} took on your "${offeredTitle}".`;
+  await pushService.sendPushToMember(fromMemberId, {
+    title: '🎉 Trade accepted!',
+    body,
+    tag: `trade-accepted-${tradeId}`,
+    data: { url: '/me' },
+    actions: [{ action: 'open', title: 'Open' }],
+  });
+}
+
+export async function notifyTradeDeclined(
+  pushService,
+  fromMemberId,
+  { toName, offeredTitle, requestedTitle, tradeId }
+) {
+  const body = requestedTitle
+    ? `${toName} declined swapping "${offeredTitle}" for "${requestedTitle}".`
+    : `${toName} declined taking on "${offeredTitle}".`;
+  await pushService.sendPushToMember(fromMemberId, {
+    title: 'Trade declined',
+    body,
+    tag: `trade-declined-${tradeId}`,
+    data: { url: '/me' },
+    actions: [{ action: 'open', title: 'Open' }],
+  });
+}
+
 /**
  * Send a test push notification with Yes/No acknowledgement actions to a member
  * and persist a push_test_logs record when at least one device succeeds.

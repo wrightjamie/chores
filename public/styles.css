@@ -1458,6 +1458,49 @@
     padding: 0.25rem 0.5rem;
     font-size: 0.85rem;
   }
+
+  .chore-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+
+  .trade-card {
+    border-color: var(--brand-accent);
+  }
+
+  .trade-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .trade-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: 0.75rem 0.9rem;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+
+  .trade-item p {
+    margin: 0;
+  }
+
+  .trade-note {
+    margin-block-start: 0.3rem;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
 }
 
 @layer utilities {

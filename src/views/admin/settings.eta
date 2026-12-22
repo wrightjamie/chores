@@ -4,7 +4,9 @@
   <h1>Settings</h1>
 </section>
 
-<% if (it.saved) { %>
+<% if (it.errorMsg) { %>
+  <div class="alert alert-danger" role="alert">❌ <%= it.errorMsg %></div>
+<% } else if (it.saved) { %>
   <div class="alert alert-success">✅ Settings saved.</div>
 <% } %>
 

@@ -91,7 +91,7 @@ npm run version:bump -- patch # or minor / major
      docker exec -it -u node chores node scripts/create-user.js --role parent --username dad
      ```
 
-   Or seed the starter family, bins, daily chores, and `Dinner` trigger via CLI (defaults to password `pass` unless `SEED_DEFAULT_PASSWORD` is set — change starter passwords in `/admin/members` before exposing publicly):
+   Or seed the starter family, bins, daily chores, and `Dinner` trigger via CLI (generates random 16-character starter passwords and prints them unless `SEED_DEFAULT_PASSWORD` is set — change starter passwords in `/admin/members` before exposing publicly):
 
    ```bash
    docker exec -it -u node chores node scripts/seed.js

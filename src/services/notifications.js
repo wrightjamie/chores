@@ -200,14 +200,14 @@ export async function processDueNotifications(db, clock, pushService) {
     db.prepare('UPDATE occurrences SET notified_reminder_at = ? WHERE id = ?').run(nowIso, occ.id);
   }
 
-  // 3. Overdue notifications (notify_assignee & notify_parents)
+  // 3. Overdue notifications (notify_assignee & notify_parents tracked independently)
   const overdueCandidates = db
     .prepare(
       `SELECT * FROM occurrences
        WHERE status IN ('open', 'pending_approval')
          AND appears_at <= ?
          AND due_at <= ?
-         AND notified_overdue_at IS NULL`
+         AND (notified_overdue_at IS NULL OR notified_overdue_parents_at IS NULL)`
     )
     .all(nowIso, nowIso);
 
@@ -217,9 +217,17 @@ export async function processDueNotifications(db, clock, pushService) {
     overdueByMember.get(occ.member_id).push(occ);
   }
 
+  const markOverdueAssignee = db.prepare(
+    'UPDATE occurrences SET notified_overdue_at = ? WHERE id = ?'
+  );
+  const markOverdueParents = db.prepare(
+    'UPDATE occurrences SET notified_overdue_parents_at = ? WHERE id = ?'
+  );
+
   for (const [memberId, occs] of overdueByMember.entries()) {
     const member = memberMap.get(memberId);
     if (!member) continue;
+
     const heldForMember = isNotificationHeld({
       nowDt,
       critical: false,
@@ -229,20 +237,36 @@ export async function processDueNotifications(db, clock, pushService) {
       holidays,
       tz,
     });
+    const heldForParents = isNotificationHeld({
+      nowDt,
+      critical: false,
+      memberAttendsSchool: 0,
+      quietHours,
+      schoolHours,
+      holidays,
+      tz,
+    });
 
-    const assigneeNotifyList = occs.filter((o) =>
+    const assigneePending = occs.filter((o) => o.notified_overdue_at === null);
+    const assigneeNotifyList = assigneePending.filter((o) =>
       parseImpacts(o.overdue_impacts_json).includes('notify_assignee')
     );
-    const parentsNotifyList = occs.filter((o) =>
-      parseImpacts(o.overdue_impacts_json).includes('notify_parents')
+    const assigneeNoNotify = assigneePending.filter(
+      (o) => !parseImpacts(o.overdue_impacts_json).includes('notify_assignee')
     );
 
-    // If held for assignee during school/quiet hours, defer assignee push until window ends
-    if (heldForMember && assigneeNotifyList.length > 0) {
-      continue;
-    }
+    const parentsPending = occs.filter((o) => o.notified_overdue_parents_at === null);
+    const parentsNotifyList = parentsPending.filter((o) =>
+      parseImpacts(o.overdue_impacts_json).includes('notify_parents')
+    );
+    const parentsNoNotify = parentsPending.filter(
+      (o) => !parseImpacts(o.overdue_impacts_json).includes('notify_parents')
+    );
 
-    if (assigneeNotifyList.length > 0) {
+    for (const o of assigneeNoNotify) markOverdueAssignee.run(nowIso, o.id);
+    for (const o of parentsNoNotify) markOverdueParents.run(nowIso, o.id);
+
+    if (!heldForMember && assigneeNotifyList.length > 0) {
       const hasLock = assigneeNotifyList.some(
         (o) => member.ha_key && parseImpacts(o.overdue_impacts_json).includes('ha_lock_devices')
       );
@@ -270,9 +294,10 @@ export async function processDueNotifications(db, clock, pushService) {
               ]
             : [{ action: 'open', title: 'Open' }],
       });
+      for (const o of assigneeNotifyList) markOverdueAssignee.run(nowIso, o.id);
     }
 
-    if (parentsNotifyList.length > 0) {
+    if (!heldForParents && parentsNotifyList.length > 0) {
       for (const occ of parentsNotifyList) {
         await pushService.sendPushToParents(
           {
@@ -285,11 +310,7 @@ export async function processDueNotifications(db, clock, pushService) {
           { onlyNotifyOnCompletion: false }
         );
       }
-    }
-
-    const markOverdue = db.prepare('UPDATE occurrences SET notified_overdue_at = ? WHERE id = ?');
-    for (const o of occs) {
-      markOverdue.run(nowIso, o.id);
+      for (const o of parentsNotifyList) markOverdueParents.run(nowIso, o.id);
     }
   }
 }

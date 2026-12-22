@@ -177,5 +177,6 @@ describe('push test trigger & Yes/No acknowledgement routes', () => {
     const swSource = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
     expect(swSource).toContain('getNotifications({ tag: `test-push-${payloadData.testPushId}` })');
     expect(swSource).not.toContain('Response recorded:');
+    expect(swSource).toContain('caches.delete(key)');
   });
 });

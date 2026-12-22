@@ -214,4 +214,63 @@ describe('push & notifications service', () => {
 
     db.close();
   });
+
+  it('delivers overdue parent alerts during child school hours while deferring child alert until after school', async () => {
+    // Monday 10:00 (inside school hours)
+    const clock = createClock({ fixed: '2026-12-14T10:00:00' });
+    const db = openDatabase(':memory:', { tz: clock.tz, now: clock.now() });
+
+    db.prepare(
+      `INSERT INTO members (username, display_name, role, password_hash, attends_school, created_at)
+       VALUES ('dad', 'Dad', 'parent', 'hash', 0, ?),
+              ('son', 'Son', 'child', 'hash', 1, ?)`
+    ).run(clock.nowIso(), clock.nowIso());
+    const dad = db.prepare("SELECT * FROM members WHERE username = 'dad'").get();
+    const son = db.prepare("SELECT * FROM members WHERE username = 'son'").get();
+
+    const sent = [];
+    const pushService = createPushService(db, clock, {
+      sender: async (sub, payloadStr) => {
+        sent.push({ endpoint: sub.endpoint, payload: JSON.parse(payloadStr) });
+      },
+    });
+    pushService.saveSubscription(dad.id, {
+      endpoint: 'https://push.example/dad',
+      keys: { p256dh: 'p', auth: 'a' },
+    });
+    pushService.saveSubscription(son.id, {
+      endpoint: 'https://push.example/son',
+      keys: { p256dh: 'p', auth: 'a' },
+    });
+
+    db.prepare(
+      `INSERT INTO chores (title, assignment_json, schedule_json, created_at, updated_at)
+       VALUES ('Dishwasher', '{"type":"member","member_id":2}', '{"type":"daily","days":[1],"appears":"06:00","due":"07:00"}', ?, ?)`
+    ).run(clock.nowIso(), clock.nowIso());
+    const choreId = db.prepare('SELECT id FROM chores LIMIT 1').get().id;
+
+    db.prepare(
+      `INSERT INTO occurrences (
+         chore_id, member_id, period_key, title, overdue_impacts_json, appears_at, due_at, status, notified_appear_at
+       ) VALUES (?, ?, '2026-12-14', 'Dishwasher', '["notify_assignee","notify_parents"]', '2026-12-14T06:00:00.000Z', '2026-12-14T07:00:00.000Z', 'open', '2026-12-14T06:30:00.000Z')`
+    ).run(choreId, son.id);
+
+    // 1. During school hours: parent gets overdue alert, child does not
+    await processDueNotifications(db, clock, pushService);
+    expect(sent.map((s) => s.endpoint)).toEqual(['https://push.example/dad']);
+
+    // 2. Second tick still in school hours: parent is NOT alerted again
+    await processDueNotifications(db, clock, pushService);
+    expect(sent).toHaveLength(1);
+
+    // 3. After school hours (16:00): child now receives overdue alert, parent is NOT alerted again
+    clock.setFixed('2026-12-14T16:00:00');
+    await processDueNotifications(db, clock, pushService);
+    expect(sent.map((s) => s.endpoint)).toEqual([
+      'https://push.example/dad',
+      'https://push.example/son',
+    ]);
+
+    db.close();
+  });
 });

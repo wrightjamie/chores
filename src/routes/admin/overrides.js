@@ -1,8 +1,9 @@
+import { isPositiveInt, isValidHHMM } from '../../domain/validation.js';
 import { logEvent } from '../../services/events.js';
 import { formatDueHuman, requireParent } from '../helpers.js';
 
 export function registerAdminOverridesRoutes(app, { db, clock, lockSyncFn }) {
-  app.get('/admin/overrides', { preHandler: requireParent }, async (_request, reply) => {
+  app.get('/admin/overrides', { preHandler: requireParent }, async (request, reply) => {
     const members = db
       .prepare('SELECT * FROM members WHERE ha_key IS NOT NULL ORDER BY sort_order ASC, id ASC')
       .all();
@@ -11,6 +12,7 @@ export function registerAdminOverridesRoutes(app, { db, clock, lockSyncFn }) {
 
     return reply.view('admin/overrides.eta', {
       title: 'Device Lock Overrides',
+      errorMsg: request.query?.err ? String(request.query.err) : null,
       members: members.map((m) => {
         const ov = map.get(m.id) || null;
         return {
@@ -32,17 +34,33 @@ export function registerAdminOverridesRoutes(app, { db, clock, lockSyncFn }) {
     async (request, reply) => {
       const b = request.body || {};
       const memberId = Number(b.member_id);
+      if (!isPositiveInt(memberId)) {
+        return reply.redirect('/admin/overrides?err=Invalid+member');
+      }
+      const member = db.prepare('SELECT id FROM members WHERE id = ?').get(memberId);
+      if (!member) {
+        return reply.redirect('/admin/overrides?err=Member+not+found');
+      }
+
       const mode = b.mode === 'force_lock' ? 'force_lock' : 'force_unlock';
 
       let expiresAt = null;
-      if (b.expires_minutes) {
-        expiresAt = clock
-          .nowUtc()
-          .plus({ minutes: Number(b.expires_minutes) })
-          .toISO();
-      } else if (b.expires_time) {
-        const [h, m] = String(b.expires_time).split(':').map(Number);
+      if (b.expires_minutes !== undefined && String(b.expires_minutes).trim() !== '') {
+        const minutes = Number(b.expires_minutes);
+        if (!Number.isInteger(minutes) || minutes < 1 || minutes > 10080) {
+          return reply.redirect('/admin/overrides?err=Invalid+duration');
+        }
+        expiresAt = clock.nowUtc().plus({ minutes }).toISO();
+      } else if (b.expires_time !== undefined && String(b.expires_time).trim() !== '') {
+        const timeStr = String(b.expires_time).trim();
+        if (!isValidHHMM(timeStr)) {
+          return reply.redirect('/admin/overrides?err=Invalid+expiry+time');
+        }
+        const [h, m] = timeStr.split(':').map(Number);
         let target = clock.now().set({ hour: h, minute: m, second: 0, millisecond: 0 });
+        if (!target.isValid) {
+          return reply.redirect('/admin/overrides?err=Invalid+expiry+time');
+        }
         if (target.toMillis() <= clock.nowMillis()) {
           target = target.plus({ days: 1 });
         }

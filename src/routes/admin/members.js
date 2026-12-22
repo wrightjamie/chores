@@ -1,3 +1,4 @@
+import { isSqliteUniqueError, isValidHexColour, USERNAME_REGEX } from '../../domain/validation.js';
 import {
   hashPassword,
   revokeMemberSessions,
@@ -58,18 +59,23 @@ export function registerAdminMembersRoutes(app, { db, clock, pushService }) {
       .all();
     const subCountMap = new Map(subCountRows.map((r) => [r.member_id, r.cnt]));
 
-    const testRows = db.prepare('SELECT * FROM push_test_logs ORDER BY id DESC').all();
+    const testRows = db
+      .prepare(
+        `SELECT p.*
+         FROM push_test_logs p
+         JOIN (SELECT member_id, MAX(id) AS max_id FROM push_test_logs GROUP BY member_id) latest
+           ON latest.max_id = p.id`
+      )
+      .all();
     const latestTestMap = new Map();
     for (const row of testRows) {
-      if (!latestTestMap.has(row.member_id)) {
-        latestTestMap.set(row.member_id, {
-          ...row,
-          sentAtHuman: formatDueHuman(row.sent_at, clock.tz, clock.now()),
-          respondedAtHuman: row.responded_at
-            ? formatDueHuman(row.responded_at, clock.tz, clock.now())
-            : null,
-        });
-      }
+      latestTestMap.set(row.member_id, {
+        ...row,
+        sentAtHuman: formatDueHuman(row.sent_at, clock.tz, clock.now()),
+        respondedAtHuman: row.responded_at
+          ? formatDueHuman(row.responded_at, clock.tz, clock.now())
+          : null,
+      });
     }
 
     const members = rawMembers.map((m) => ({
@@ -100,9 +106,24 @@ export function registerAdminMembersRoutes(app, { db, clock, pushService }) {
       const role = b.role === 'parent' ? 'parent' : 'child';
       const password = String(b.password || '');
       const haKey = String(b.ha_key || '').trim() || null;
+      const colourRaw = String(b.colour || '').trim();
+      const colour = colourRaw || '#3b82f6';
+      const sortOrderRaw =
+        b.sort_order === undefined || b.sort_order === '' ? 0 : Number(b.sort_order);
 
       if (!username || !displayName) {
         return reply.redirect('/admin/members?err=Username+and+display+name+required');
+      }
+      if (!USERNAME_REGEX.test(username)) {
+        return reply.redirect(
+          '/admin/members?err=Username+must+contain+only+letters,+numbers,+dots,+underscores,+or+hyphens'
+        );
+      }
+      if (colourRaw && !isValidHexColour(colourRaw)) {
+        return reply.redirect('/admin/members?err=Colour+must+be+a+valid+hex+colour');
+      }
+      if (!Number.isInteger(sortOrderRaw)) {
+        return reply.redirect('/admin/members?err=Sort+order+must+be+a+whole+number');
       }
 
       const pwdCheck = validatePasswordForRole(password, role);
@@ -110,32 +131,46 @@ export function registerAdminMembersRoutes(app, { db, clock, pushService }) {
         return reply.redirect(`/admin/members?err=${encodeURIComponent(pwdCheck.message)}`);
       }
 
-      const existing = db.prepare('SELECT id FROM members WHERE username = ?').get(username);
+      const existing = db.prepare('SELECT id FROM members WHERE lower(username) = ?').get(username);
       if (existing) {
         return reply.redirect('/admin/members?err=Username+already+exists');
       }
+      if (haKey) {
+        const dupHa = db.prepare('SELECT id FROM members WHERE ha_key = ?').get(haKey);
+        if (dupHa) {
+          return reply.redirect('/admin/members?err=HA+Key+already+in+use');
+        }
+      }
 
       const hash = await hashPassword(password);
-      const info = db
-        .prepare(
-          `INSERT INTO members (
-             username, display_name, role, password_hash, ha_key,
-             attends_school, notify_on_completion, colour, avatar_emoji, sort_order, created_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run(
-          username,
-          displayName,
-          role,
-          hash,
-          haKey,
-          b.attends_school ? 1 : 0,
-          b.notify_on_completion ? 1 : 0,
-          String(b.colour || '#3b82f6'),
-          String(b.avatar_emoji || '🙂'),
-          Number(b.sort_order || 0),
-          clock.nowIso()
-        );
+      let info;
+      try {
+        info = db
+          .prepare(
+            `INSERT INTO members (
+               username, display_name, role, password_hash, ha_key,
+               attends_school, notify_on_completion, colour, avatar_emoji, sort_order, created_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(
+            username,
+            displayName,
+            role,
+            hash,
+            haKey,
+            b.attends_school ? 1 : 0,
+            b.notify_on_completion ? 1 : 0,
+            colour,
+            String(b.avatar_emoji || '🙂'),
+            sortOrderRaw,
+            clock.nowIso()
+          );
+      } catch (err) {
+        if (isSqliteUniqueError(err)) {
+          return reply.redirect('/admin/members?err=Username+or+HA+Key+already+exists');
+        }
+        throw err;
+      }
 
       logEvent(db, clock, {
         actor: request.member.username,
@@ -156,25 +191,58 @@ export function registerAdminMembersRoutes(app, { db, clock, pushService }) {
       if (!existing) return reply.redirect('/admin/members');
 
       const b = request.body || {};
+      const displayName =
+        b.display_name === undefined ? existing.display_name : String(b.display_name).trim();
       const role = b.role === 'parent' ? 'parent' : 'child';
       const haKey = String(b.ha_key || '').trim() || null;
+      const colourRaw = b.colour === undefined ? '' : String(b.colour).trim();
+      const colour = colourRaw || existing.colour;
+      const sortOrderRaw =
+        b.sort_order === undefined || b.sort_order === ''
+          ? existing.sort_order
+          : Number(b.sort_order);
 
-      db.prepare(
-        `UPDATE members SET
-           display_name = ?, role = ?, ha_key = ?, attends_school = ?,
-           notify_on_completion = ?, colour = ?, avatar_emoji = ?, sort_order = ?
-         WHERE id = ?`
-      ).run(
-        String(b.display_name || existing.display_name).trim(),
-        role,
-        haKey,
-        b.attends_school ? 1 : 0,
-        b.notify_on_completion ? 1 : 0,
-        String(b.colour || existing.colour),
-        String(b.avatar_emoji || existing.avatar_emoji),
-        Number(b.sort_order ?? existing.sort_order),
-        id
-      );
+      if (!displayName) {
+        return reply.redirect('/admin/members?err=Display+name+is+required');
+      }
+      if (colourRaw && !isValidHexColour(colourRaw)) {
+        return reply.redirect('/admin/members?err=Colour+must+be+a+valid+hex+colour');
+      }
+      if (!Number.isInteger(sortOrderRaw)) {
+        return reply.redirect('/admin/members?err=Sort+order+must+be+a+whole+number');
+      }
+      if (haKey) {
+        const dupHa = db
+          .prepare('SELECT id FROM members WHERE ha_key = ? AND id != ?')
+          .get(haKey, id);
+        if (dupHa) {
+          return reply.redirect('/admin/members?err=HA+Key+already+in+use');
+        }
+      }
+
+      try {
+        db.prepare(
+          `UPDATE members SET
+             display_name = ?, role = ?, ha_key = ?, attends_school = ?,
+             notify_on_completion = ?, colour = ?, avatar_emoji = ?, sort_order = ?
+           WHERE id = ?`
+        ).run(
+          displayName,
+          role,
+          haKey,
+          b.attends_school ? 1 : 0,
+          b.notify_on_completion ? 1 : 0,
+          colour,
+          String(b.avatar_emoji || existing.avatar_emoji),
+          sortOrderRaw,
+          id
+        );
+      } catch (err) {
+        if (isSqliteUniqueError(err)) {
+          return reply.redirect('/admin/members?err=HA+Key+already+in+use');
+        }
+        throw err;
+      }
 
       logEvent(db, clock, {
         actor: request.member.username,

@@ -1,8 +1,15 @@
 <%~ include('./nav.eta', it) %>
 
-<h1 class="visually-hidden" data-admin-page>Parent Dashboard</h1>
+<h1
+  class="visually-hidden"
+  data-admin-page
+  data-qc-count="<%= it.qcQueue.length %>"
+  data-runs-sig="<%= it.activeRuns.map((r) => `${r.id}:${r.status}`).join(',') %>"
+>Parent Dashboard</h1>
 
-<% if (it.flashMsg === 'rota_swapped') { %>
+<% if (it.errorMsg) { %>
+  <div class="alert alert-danger" role="alert">❌ <%= it.errorMsg %></div>
+<% } else if (it.flashMsg === 'rota_swapped') { %>
   <div class="alert alert-success">🔄 Weekly rota swapped!</div>
 <% } %>
 
@@ -71,17 +78,18 @@
             <span class="badge badge-danger">Locked out</span>
           <% } %>
         </span>
-        <span class="member-row-right">
-          <span class="member-row-count"><%= m.computed.outstanding %> left</span>
+        <span class="member-row-right" data-member-right>
+          <span class="member-row-count" data-member-outstanding><%= m.computed.outstanding %> left</span>
           <% if (m.computed.overdue > 0) { %>
-            <span class="badge badge-danger"><%= m.computed.overdue %> overdue</span>
+            <span class="badge badge-danger" data-member-overdue><%= m.computed.overdue %> overdue</span>
           <% } %>
           <% if (m.computed.pending_approval > 0) { %>
-            <span class="badge badge-warn"><%= m.computed.pending_approval %> QC</span>
+            <span class="badge badge-warn" data-member-qc><%= m.computed.pending_approval %> QC</span>
           <% } %>
           <% if (m.ha_key) { %>
             <span
               class="member-lock-icon <%= m.computed.locked ? 'is-locked' : 'is-unlocked' %>"
+              data-member-lock
               aria-label="<%= m.computed.locked ? 'Devices locked' : 'Devices unlocked' %>"
               title="<%= m.computed.locked ? 'Devices locked' : 'Devices unlocked' %><%= m.lastResult ? ` · HA: ${m.lastResult}` : '' %>"
             ><%= m.computed.locked ? '🔒' : '🔓' %></span>

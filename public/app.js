@@ -134,11 +134,82 @@
     updateBadge(Number(meHero.getAttribute('data-outstanding') || 0));
   }
 
-  // 6. Optimistic Tick -> Toast + Recently Completed List ("Not done" button)
+  // 6. Optimistic Tick -> Toast + Recently Completed / Waiting Check List
   const toastEl = document.getElementById('toast-region');
   const recentSection = document.getElementById('recently-completed-section');
   const recentList = document.getElementById('recently-completed-list');
   const recentCountEl = document.querySelector('[data-recent-count]');
+  const waitingSection = document.getElementById('waiting-check-section');
+  const waitingList = document.getElementById('waiting-check-list');
+  const waitingCountEl = document.querySelector('[data-waiting-count]');
+  let toastTimer = null;
+
+  const updateHeaderBadge = (count, hasOverdue) => {
+    const link = document.querySelector('[data-header-me-link]');
+    if (!link) return;
+    link.setAttribute('aria-label', `My Chores: ${count} outstanding`);
+    link.setAttribute('title', `My Chores (${count} outstanding)`);
+    let badge = link.querySelector('[data-header-badge]');
+    if (count > 0) {
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'corner-badge';
+        badge.setAttribute('data-header-badge', '');
+        link.appendChild(badge);
+      }
+      badge.textContent = String(count);
+      badge.classList.toggle('is-overdue', Boolean(hasOverdue));
+    } else if (badge) {
+      badge.remove();
+    }
+  };
+
+  const updateLockPill = (locked) => {
+    const pill = document.querySelector('[data-lock-pill]');
+    if (!pill) return;
+    pill.classList.toggle('is-locked', Boolean(locked));
+    pill.classList.toggle('is-unlocked', !locked);
+    pill.textContent = locked ? '🔒 Devices locked' : '🔓 Devices unlocked';
+  };
+
+  const syncMeSectionCounts = () => {
+    const overdueSection = document.querySelector('[data-overdue-section]');
+    const overdueCountEl = document.querySelector('[data-overdue-count]');
+    const overdueList = document.querySelector('[data-overdue-list]');
+    if (overdueList && overdueCountEl) {
+      const cnt = overdueList.querySelectorAll('.chore-row').length;
+      overdueCountEl.textContent = String(cnt);
+      if (overdueSection && cnt === 0) overdueSection.hidden = true;
+    }
+
+    const todayList = document.querySelector('[data-today-list]');
+    const todayCountEl = document.querySelector('[data-today-count]');
+    if (todayList && todayCountEl) {
+      todayCountEl.textContent = String(todayList.querySelectorAll('.chore-row').length);
+    }
+
+    const weekList = document.querySelector('[data-week-list]');
+    const weekCountEl = document.querySelector('[data-week-count]');
+    const weekSection = document.querySelector('[data-week-section]');
+    if (weekList && weekCountEl) {
+      const cnt = weekList.querySelectorAll('.chore-row').length;
+      weekCountEl.textContent = String(cnt);
+      if (weekSection && cnt === 0) weekSection.hidden = true;
+    }
+  };
+
+  const syncMeSummary = async () => {
+    try {
+      const res = await fetch('/me/summary.json');
+      if (!res.ok) return;
+      const data = await res.json();
+      updateProgressRing(data.outstandingCount, data.totalForRing, data.overdue > 0);
+      updateLockPill(data.locked);
+      updateHeaderBadge(data.outstandingCount, data.overdue > 0);
+    } catch {
+      // ignore transient network errors
+    }
+  };
 
   const undoOccurrence = async (occId) => {
     const res = await fetch(`/api/occurrences/${occId}/undo`, {
@@ -154,6 +225,7 @@
 
   const showUndoToast = (occId, title, isApproval) => {
     if (!toastEl) return;
+    if (toastTimer) clearTimeout(toastTimer);
     toastEl.textContent = '';
     const msg = document.createElement('span');
     msg.textContent = isApproval ? `👀 Sent for check: ${title}` : `✅ Done: ${title}`;
@@ -171,9 +243,47 @@
     }
 
     toastEl.hidden = false;
-    setTimeout(() => {
+    toastTimer = setTimeout(() => {
       toastEl.hidden = true;
+      toastTimer = null;
     }, 10000);
+  };
+
+  const appendWaitingCheck = (occId, title, icon, dueMeta) => {
+    if (!waitingSection || !waitingList) return;
+    const li = document.createElement('li');
+    li.className = 'chore-row is-pending';
+    li.setAttribute('data-occ-id', occId);
+
+    const main = document.createElement('div');
+    main.className = 'chore-main';
+
+    const iconSpan = document.createElement('span');
+    iconSpan.className = 'chore-icon';
+    iconSpan.setAttribute('aria-hidden', 'true');
+    iconSpan.textContent = icon || '👀';
+
+    const textWrap = document.createElement('div');
+    const titleDiv = document.createElement('div');
+    titleDiv.className = 'chore-title';
+    titleDiv.textContent = title;
+    const metaDiv = document.createElement('div');
+    metaDiv.className = 'chore-meta';
+    metaDiv.textContent = dueMeta ? `Submitted · ${dueMeta}` : 'Submitted just now';
+
+    textWrap.append(titleDiv, metaDiv);
+    main.append(iconSpan, textWrap);
+
+    const badge = document.createElement('span');
+    badge.className = 'badge badge-warn';
+    badge.textContent = 'Waiting 👀';
+
+    li.append(main, badge);
+    waitingList.prepend(li);
+    waitingSection.hidden = false;
+    if (waitingCountEl) {
+      waitingCountEl.textContent = String(Number(waitingCountEl.textContent || 0) + 1);
+    }
   };
 
   const appendRecentlyCompleted = (occId, title, csrfToken) => {
@@ -251,6 +361,8 @@
     const row = form.closest('[data-occ-id]');
     const occId = row?.getAttribute('data-occ-id');
     const title = row?.querySelector('.chore-title')?.textContent || 'Chore';
+    const icon = row?.querySelector('.chore-icon')?.textContent || '👀';
+    const dueMeta = row?.querySelector('.chore-meta')?.textContent?.trim() || '';
     const csrfToken = form.querySelector('input[name="_csrf"]')?.value || '';
     if (!occId) {
       form.submit();
@@ -270,16 +382,21 @@
       const data = await res.json();
       const isApproval = data.occurrence?.status === 'pending_approval';
       row.remove();
+      syncMeSectionCounts();
       showUndoToast(occId, title, isApproval);
 
-      if (!isApproval) {
+      if (isApproval) {
+        appendWaitingCheck(occId, title, icon, dueMeta);
+      } else {
         appendRecentlyCompleted(occId, title, csrfToken);
         const currentRemaining = Number(remEl?.textContent || 0);
         const currentTotal = Number(totalEl?.textContent || 0);
         const nextRemaining = Math.max(0, currentRemaining - 1);
         const remainingOverdue = document.querySelectorAll('.chore-row.is-overdue').length > 0;
         updateProgressRing(nextRemaining, currentTotal, remainingOverdue);
+        updateHeaderBadge(nextRemaining, remainingOverdue);
       }
+      syncMeSummary();
     } catch {
       form.submit();
     }
@@ -477,21 +594,89 @@
     });
   }
 
-  // 8. 20s polling while visible
+  // 8. 20s polling while visible + 1s trigger countdown ticker
   const adminPage = document.querySelector('[data-admin-page]');
   if (meHero || adminPage) {
     let timer = null;
+    const initialQcCount = Number(adminPage?.getAttribute('data-qc-count') || 0);
+    const initialRunsSig = adminPage?.getAttribute('data-runs-sig') || '';
+
+    const canReloadDashboard = () => {
+      if (document.querySelector('dialog[open]')) return false;
+      const active = document.activeElement;
+      if (active && active.matches('input, textarea, select')) return false;
+      return true;
+    };
+
+    const updateAdminMemberRow = (m) => {
+      const row = document.querySelector(`.member-status-row[data-member-id="${m.id}"]`);
+      if (!row) return;
+      const right = row.querySelector('[data-member-right]');
+      const countEl = row.querySelector('[data-member-outstanding]');
+      if (countEl) countEl.textContent = `${m.outstanding} left`;
+
+      const lockEl = row.querySelector('[data-member-lock]');
+      const chevronEl = row.querySelector('.member-row-chevron');
+      const insertBeforeEl = lockEl || chevronEl || null;
+
+      let overdueEl = row.querySelector('[data-member-overdue]');
+      if (m.overdue > 0) {
+        if (!overdueEl && right) {
+          overdueEl = document.createElement('span');
+          overdueEl.className = 'badge badge-danger';
+          overdueEl.setAttribute('data-member-overdue', '');
+          const qcEl = row.querySelector('[data-member-qc]');
+          right.insertBefore(overdueEl, qcEl || insertBeforeEl);
+        }
+        if (overdueEl) overdueEl.textContent = `${m.overdue} overdue`;
+      } else if (overdueEl) {
+        overdueEl.remove();
+      }
+
+      let qcEl = row.querySelector('[data-member-qc]');
+      if (m.pendingApproval > 0) {
+        if (!qcEl && right) {
+          qcEl = document.createElement('span');
+          qcEl.className = 'badge badge-warn';
+          qcEl.setAttribute('data-member-qc', '');
+          right.insertBefore(qcEl, insertBeforeEl);
+        }
+        if (qcEl) qcEl.textContent = `${m.pendingApproval} QC`;
+      } else if (qcEl) {
+        qcEl.remove();
+      }
+
+      if (lockEl) {
+        lockEl.classList.toggle('is-locked', Boolean(m.locked));
+        lockEl.classList.toggle('is-unlocked', !m.locked);
+        const label = m.locked ? 'Devices locked' : 'Devices unlocked';
+        lockEl.setAttribute('aria-label', label);
+        lockEl.setAttribute('title', m.lastResult ? `${label} · HA: ${m.lastResult}` : label);
+        lockEl.textContent = m.locked ? '🔒' : '🔓';
+      }
+    };
+
     const poll = async () => {
       if (document.visibilityState !== 'visible') return;
       try {
         if (meHero) {
-          const res = await fetch('/me/summary.json');
-          if (res.ok) {
-            const data = await res.json();
-            updateProgressRing(data.outstandingCount, data.totalForRing, data.overdue > 0);
-          }
+          await syncMeSummary();
         } else if (adminPage) {
-          await fetch('/admin/summary.json');
+          const res = await fetch('/admin/summary.json');
+          if (!res.ok) return;
+          const data = await res.json();
+          if (Array.isArray(data.members)) {
+            data.members.forEach(updateAdminMemberRow);
+          }
+          const runsSig = Array.isArray(data.activeRuns)
+            ? data.activeRuns.map((r) => `${r.id}:${r.status}`).join(',')
+            : '';
+          if (
+            (data.qcCount !== initialQcCount || runsSig !== initialRunsSig) &&
+            canReloadDashboard()
+          ) {
+            window.location.reload();
+          }
         }
       } catch {
         // ignore transient network errors
@@ -513,6 +698,25 @@
       }
     });
     startPolling();
+
+    if (adminPage) {
+      const countdownEls = document.querySelectorAll('[data-countdown]');
+      if (countdownEls.length > 0) {
+        let triggeredZero = false;
+        setInterval(() => {
+          for (const el of countdownEls) {
+            const current = Number(el.getAttribute('data-countdown') || 0);
+            const next = Math.max(0, current - 1);
+            el.setAttribute('data-countdown', String(next));
+            el.textContent = next >= 60 ? `${Math.ceil(next / 60)}m` : `${next}s`;
+            if (next === 0 && current > 0 && !triggeredZero) {
+              triggeredZero = true;
+              poll();
+            }
+          }
+        }, 1000);
+      }
+    }
   }
 
   // 9. Admin Member Switcher Dropdown

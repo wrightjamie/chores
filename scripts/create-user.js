@@ -2,8 +2,9 @@
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import { loadConfig } from '../src/config.js';
-import { systemClock } from '../src/clock.js';
+import { createClock } from '../src/clock.js';
 import { openDatabase } from '../src/db/index.js';
+import { isValidHexColour, USERNAME_REGEX } from '../src/domain/validation.js';
 import { hashPassword, validatePasswordForRole } from '../src/services/auth.js';
 import { logEvent } from '../src/services/events.js';
 
@@ -25,13 +26,55 @@ function parseArgs(argv) {
 }
 
 async function promptHidden(question) {
-  const rl = readline.createInterface({ input, output });
-  try {
-    const answer = await rl.question(question);
-    return answer.trim();
-  } finally {
-    rl.close();
+  if (!input.isTTY || typeof input.setRawMode !== 'function') {
+    const rl = readline.createInterface({ input, output });
+    try {
+      const answer = await rl.question(question);
+      return answer.trim();
+    } finally {
+      rl.close();
+    }
   }
+
+  return new Promise((resolve, reject) => {
+    const wasRaw = Boolean(input.isRaw);
+    let value = '';
+    output.write(question);
+    input.setRawMode(true);
+    input.resume();
+    input.setEncoding('utf8');
+
+    const cleanup = () => {
+      input.removeListener('data', onData);
+      input.setRawMode(wasRaw);
+      input.pause();
+    };
+
+    const onData = (chunk) => {
+      for (const ch of String(chunk)) {
+        if (ch === '\r' || ch === '\n') {
+          output.write('\n');
+          cleanup();
+          resolve(value.trim());
+          return;
+        }
+        if (ch === '\u0003') {
+          // Ctrl+C
+          output.write('\n');
+          cleanup();
+          reject(new Error('Cancelled'));
+          return;
+        }
+        if (ch === '\u007f' || ch === '\b') {
+          value = value.slice(0, -1);
+        } else if (ch >= ' ') {
+          value += ch;
+        }
+      }
+    };
+
+    input.on('data', onData);
+  });
 }
 
 async function main() {
@@ -49,6 +92,12 @@ async function main() {
     );
     process.exit(1);
   }
+  if (!USERNAME_REGEX.test(username)) {
+    console.error(
+      'Error: --username must contain only letters, numbers, dots, underscores, or hyphens'
+    );
+    process.exit(1);
+  }
 
   const displayName = args['display-name'] || username.charAt(0).toUpperCase() + username.slice(1);
   const haKey = args['ha-key'] ? args['ha-key'].trim() : null;
@@ -61,6 +110,10 @@ async function main() {
         ? 1
         : 0;
   const colour = args.colour || (role === 'parent' ? '#6366f1' : '#3b82f6');
+  if (!isValidHexColour(colour)) {
+    console.error('Error: --colour must be a valid 6-digit hex colour (e.g. #4f46e5)');
+    process.exit(1);
+  }
   const avatarEmoji = args.emoji || (role === 'parent' ? '🧑' : '🧒');
 
   let password = args.password;
@@ -81,10 +134,11 @@ async function main() {
   }
 
   const config = loadConfig();
-  const db = openDatabase(config.DATABASE_PATH, { tz: config.TZ, now: systemClock.now() });
+  const clock = createClock({ tz: config.TZ });
+  const db = openDatabase(config.DATABASE_PATH, { tz: config.TZ, now: clock.now() });
 
   try {
-    const existing = db.prepare('SELECT id FROM members WHERE username = ?').get(username);
+    const existing = db.prepare('SELECT id FROM members WHERE lower(username) = ?').get(username);
     const passwordHash = await hashPassword(password);
 
     if (existing) {
@@ -104,7 +158,7 @@ async function main() {
         avatarEmoji,
         existing.id
       );
-      logEvent(db, systemClock, {
+      logEvent(db, clock, {
         actor: 'cli:create-user',
         type: 'member_updated',
         memberId: existing.id,
@@ -130,9 +184,9 @@ async function main() {
           colour,
           avatarEmoji,
           role === 'child' ? 10 : 20,
-          systemClock.nowIso()
+          clock.nowIso()
         );
-      logEvent(db, systemClock, {
+      logEvent(db, clock, {
         actor: 'cli:create-user',
         type: 'member_created',
         memberId: Number(info.lastInsertRowid),

@@ -10,6 +10,7 @@ const DUMMY_HASH =
 export const MAX_FAILED_ATTEMPTS = 5;
 export const BASE_LOCKOUT_MINUTES = 15;
 export const MAX_LOCKOUT_MINUTES = 24 * 60;
+export const SESSION_TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 
 /**
  * Validate password minimum length by role.
@@ -98,38 +99,38 @@ export async function authenticate(
 
   const valid = await verifyPassword(member.password_hash, password || '');
   if (!valid) {
-    const failedCount = (member.failed_logins || 0) + 1;
-    let lockedUntil = null;
-    if (failedCount >= MAX_FAILED_ATTEMPTS) {
-      const exponent = failedCount - MAX_FAILED_ATTEMPTS;
-      const lockoutMinutes = Math.min(
-        MAX_LOCKOUT_MINUTES,
-        BASE_LOCKOUT_MINUTES * Math.pow(2, exponent)
+    const failTx = db.transaction(() => {
+      const current = db.prepare('SELECT failed_logins FROM members WHERE id = ?').get(member.id);
+      const failedCount = (current?.failed_logins || 0) + 1;
+      let lockedUntil = null;
+      if (failedCount >= MAX_FAILED_ATTEMPTS) {
+        const exponent = failedCount - MAX_FAILED_ATTEMPTS;
+        const lockoutMinutes = Math.min(
+          MAX_LOCKOUT_MINUTES,
+          BASE_LOCKOUT_MINUTES * Math.pow(2, exponent)
+        );
+        lockedUntil = clock.nowUtc().plus({ minutes: lockoutMinutes }).toISO();
+      }
+
+      db.prepare('UPDATE members SET failed_logins = ?, locked_until = ? WHERE id = ?').run(
+        failedCount,
+        lockedUntil,
+        member.id
       );
-      lockedUntil = clock.nowUtc().plus({ minutes: lockoutMinutes }).toISO();
-    }
 
-    db.prepare('UPDATE members SET failed_logins = ?, locked_until = ? WHERE id = ?').run(
-      failedCount,
-      lockedUntil,
-      member.id
-    );
-
-    logEvent(db, clock, {
-      actor: member.username,
-      type: 'login_failed',
-      memberId: member.id,
-      data: { failedCount, lockedUntil, ip },
+      logEvent(db, clock, {
+        actor: member.username,
+        type: 'login_failed',
+        memberId: member.id,
+        data: { failedCount, lockedUntil, ip },
+      });
     });
+    failTx.immediate();
 
     return { ok: false, error: 'Invalid username or password' };
   }
 
   // Success: reset failed_logins & locked_until, create session
-  db.prepare('UPDATE members SET failed_logins = 0, locked_until = NULL WHERE id = ?').run(
-    member.id
-  );
-
   const rawToken = crypto.randomBytes(32).toString('base64url');
   const hashedId = sha256Hex(rawToken);
   const ttlDays = member.role === 'parent' ? 30 : 90;
@@ -137,26 +138,33 @@ export async function authenticate(
     ? clock.nowUtc().plus({ days: ttlDays }).toISO()
     : clock.nowUtc().plus({ hours: 24 }).toISO();
 
-  db.prepare(
-    `INSERT INTO sessions (id, member_id, created_at, last_seen_at, expires_at, persistent, user_agent, ip)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    hashedId,
-    member.id,
-    nowIso,
-    nowIso,
-    expiresAt,
-    keepSignedIn ? 1 : 0,
-    userAgent ? String(userAgent).slice(0, 255) : null,
-    ip ? String(ip).slice(0, 64) : null
-  );
+  const successTx = db.transaction(() => {
+    db.prepare('UPDATE members SET failed_logins = 0, locked_until = NULL WHERE id = ?').run(
+      member.id
+    );
 
-  logEvent(db, clock, {
-    actor: member.username,
-    type: 'login_success',
-    memberId: member.id,
-    data: { persistent: Boolean(keepSignedIn), ip },
+    db.prepare(
+      `INSERT INTO sessions (id, member_id, created_at, last_seen_at, expires_at, persistent, user_agent, ip)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      hashedId,
+      member.id,
+      nowIso,
+      nowIso,
+      expiresAt,
+      keepSignedIn ? 1 : 0,
+      userAgent ? String(userAgent).slice(0, 255) : null,
+      ip ? String(ip).slice(0, 64) : null
+    );
+
+    logEvent(db, clock, {
+      actor: member.username,
+      type: 'login_success',
+      memberId: member.id,
+      data: { persistent: Boolean(keepSignedIn), ip },
+    });
   });
+  successTx();
 
   return {
     ok: true,
@@ -180,7 +188,7 @@ export function getSession(db, clock, rawToken) {
 
   const row = db
     .prepare(
-      `SELECT s.id AS sid, s.member_id, s.expires_at, s.persistent,
+      `SELECT s.id AS sid, s.member_id, s.last_seen_at, s.expires_at, s.persistent,
               m.id, m.username, m.display_name, m.role, m.ha_key, m.attends_school,
               m.notify_on_completion, m.colour, m.avatar_emoji, m.sort_order
        FROM sessions s
@@ -195,21 +203,30 @@ export function getSession(db, clock, rawToken) {
     return null;
   }
 
-  const newExpiry =
-    row.persistent === 1
-      ? clock
-          .nowUtc()
-          .plus({ days: row.role === 'parent' ? 30 : 90 })
-          .toISO()
-      : clock.nowUtc().plus({ hours: 24 }).toISO();
+  const lastSeenMs = row.last_seen_at ? Date.parse(row.last_seen_at) : NaN;
+  const shouldRefresh =
+    !row.last_seen_at ||
+    Number.isNaN(lastSeenMs) ||
+    clock.nowMillis() - lastSeenMs >= SESSION_TOUCH_INTERVAL_MS;
+  const ttlDays = row.role === 'parent' ? 30 : 90;
+  const ttlSeconds = row.persistent === 1 ? ttlDays * 86400 : null;
 
-  db.prepare('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?').run(
-    nowIso,
-    newExpiry,
-    hashedId
-  );
+  if (shouldRefresh) {
+    const newExpiry =
+      row.persistent === 1
+        ? clock.nowUtc().plus({ days: ttlDays }).toISO()
+        : clock.nowUtc().plus({ hours: 24 }).toISO();
+
+    db.prepare('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?').run(
+      nowIso,
+      newExpiry,
+      hashedId
+    );
+  }
 
   return {
+    refreshed: shouldRefresh,
+    ttlSeconds,
     session: { id: row.sid, member_id: row.member_id, persistent: row.persistent === 1 },
     member: {
       id: row.id,

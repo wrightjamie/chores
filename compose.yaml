@@ -23,4 +23,4 @@ services:
       - LOCK_RECONCILE_MINUTES=${LOCK_RECONCILE_MINUTES:-5}
       - BACKUP_KEEP_DAYS=${BACKUP_KEEP_DAYS:-14}
     volumes:
-      - /volume2/docker/chores/data:/data
+      - ${DATA_DIR:-./data}:/data

@@ -1,4 +1,5 @@
 <% const variant = it.variant || 'default'; %>
+<% const mode = it.mode || 'member'; %>
 <% const occ = it.occ; %>
 <li class="chore-row <%= variant === 'overdue' ? 'is-overdue' : (variant === 'pending' ? 'is-pending' : (variant === 'done' ? 'is-done' : '')) %>" data-occ-id="<%= occ.id %>">
   <div class="chore-main">
@@ -7,22 +8,51 @@
       <div class="chore-title"><%= occ.title %></div>
       <div class="chore-meta">
         <% if (variant === 'overdue') { %>
-          Was due <%= occ.dueHuman %><%= occ.requires_approval ? ' · 👀 Parent check' : '' %>
+          Was due <%= occ.dueHuman %><%= mode === 'member' && occ.requires_approval ? ' · 👀 Parent check' : '' %>
         <% } else if (variant === 'pending') { %>
-          Submitted · Due <%= occ.dueHuman %>
+          <%= mode === 'admin' ? `Due ${occ.dueHuman}` : `Submitted · Due ${occ.dueHuman}` %>
         <% } else if (variant === 'done') { %>
           Completed <%= occ.doneHuman %>
         <% } else { %>
-          Due <%= occ.dueHuman %><%= occ.requires_approval ? ' · 👀 Parent check' : '' %>
+          Due <%= occ.dueHuman %><%= mode === 'member' && occ.requires_approval ? ' · 👀 Parent check' : '' %>
         <% } %>
       </div>
-      <% if (occ.rejection_reason && (variant === 'overdue' || variant === 'default')) { %>
+      <% if (mode === 'member' && occ.rejection_reason && (variant === 'overdue' || variant === 'default')) { %>
         <div class="rejection-banner">🔄 Needs another look: <%= occ.rejection_reason %></div>
       <% } %>
     </div>
   </div>
 
-  <% if (variant === 'pending') { %>
+  <% if (mode === 'admin') { %>
+    <% if (variant === 'pending') { %>
+      <div class="qc-actions">
+        <form action="/admin/occurrences/<%= occ.id %>/approve" method="post" class="inline-form">
+          <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+          <input type="hidden" name="return_to" value="<%= it.returnTo || '/admin' %>">
+          <button type="submit" class="btn btn-primary btn-sm">✅ Approve</button>
+        </form>
+        <form action="/admin/occurrences/<%= occ.id %>/reject" method="post" class="inline-form">
+          <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+          <input type="hidden" name="return_to" value="<%= it.returnTo || '/admin' %>">
+          <input type="text" name="reason" placeholder="Reason" aria-label="Rejection reason" class="input-sm">
+          <button type="submit" class="btn btn-danger btn-sm">🔄 Reject</button>
+        </form>
+      </div>
+    <% } else if (variant !== 'done') { %>
+      <div class="qc-actions">
+        <form action="/admin/occurrences/<%= occ.id %>/done" method="post" class="inline-form">
+          <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+          <input type="hidden" name="return_to" value="<%= it.returnTo || '/admin' %>">
+          <button type="submit" class="btn <%= variant === 'overdue' ? 'btn-danger' : (it.btnStyle || 'btn-primary') %> btn-sm">Done</button>
+        </form>
+        <form action="/admin/occurrences/<%= occ.id %>/excuse" method="post" class="inline-form">
+          <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+          <input type="hidden" name="return_to" value="<%= it.returnTo || '/admin' %>">
+          <button type="submit" class="btn btn-secondary btn-sm">Excuse</button>
+        </form>
+      </div>
+    <% } %>
+  <% } else if (variant === 'pending') { %>
     <span class="badge badge-warn">Waiting 👀</span>
   <% } else if (variant === 'done') { %>
     <% if (occ.canUndo) { %>

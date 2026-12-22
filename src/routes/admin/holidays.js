@@ -2,11 +2,12 @@ import {
   computeHolidayEndDateFromReturnDate,
   computeReturnDateFromEndDate,
 } from '../../domain/holidays.js';
+import { isValidIsoDate } from '../../domain/validation.js';
 import { logEvent } from '../../services/events.js';
 import { formatDateHuman, requireParent } from '../helpers.js';
 
 export function registerAdminHolidaysRoutes(app, { db, clock, scheduler }) {
-  app.get('/admin/holidays', { preHandler: requireParent }, async (_request, reply) => {
+  app.get('/admin/holidays', { preHandler: requireParent }, async (request, reply) => {
     const todayStr = clock.now().toISODate();
     const holidays = db
       .prepare('SELECT * FROM holidays ORDER BY start_date DESC, id DESC')
@@ -25,6 +26,7 @@ export function registerAdminHolidaysRoutes(app, { db, clock, scheduler }) {
       title: 'Holidays & Pauses',
       holidays,
       todayStr,
+      errorMsg: request.query?.err ? String(request.query.err) : null,
     });
   });
 
@@ -37,13 +39,28 @@ export function registerAdminHolidaysRoutes(app, { db, clock, scheduler }) {
       const label =
         String(b.label || '').trim() ||
         (type === 'school_holiday' ? 'School holiday' : 'Chore pause');
-      const startDate = String(b.start_date || clock.now().toISODate());
+      const startDate = String(b.start_date || clock.now().toISODate()).trim();
+      if (!isValidIsoDate(startDate)) {
+        return reply.redirect('/admin/holidays?err=Invalid+start+date');
+      }
 
       let endDate = null;
-      if (b.return_date) {
-        endDate = computeHolidayEndDateFromReturnDate(String(b.return_date));
-      } else if (b.end_date) {
-        endDate = String(b.end_date);
+      if (b.return_date !== undefined && String(b.return_date).trim() !== '') {
+        const returnDate = String(b.return_date).trim();
+        if (!isValidIsoDate(returnDate)) {
+          return reply.redirect('/admin/holidays?err=Invalid+return+date');
+        }
+        endDate = computeHolidayEndDateFromReturnDate(returnDate);
+      } else if (b.end_date !== undefined && String(b.end_date).trim() !== '') {
+        const rawEnd = String(b.end_date).trim();
+        if (!isValidIsoDate(rawEnd)) {
+          return reply.redirect('/admin/holidays?err=Invalid+end+date');
+        }
+        endDate = rawEnd;
+      }
+
+      if (endDate && endDate < startDate) {
+        return reply.redirect('/admin/holidays?err=End+date+must+be+on+or+after+start+date');
       }
 
       db.prepare(

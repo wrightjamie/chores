@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { setSetting } from '../db/index.js';
+import { isValidHexColour, USERNAME_REGEX } from '../domain/validation.js';
 import { getWeekKey } from '../domain/weeks.js';
 import { hashPassword, sha256Hex, validatePasswordForRole } from './auth.js';
 import { logEvent } from './events.js';
@@ -220,12 +221,21 @@ export async function completeInitialSetup(
     .toLowerCase();
   const pName = String(primaryParent?.display_name || '').trim() || pUser;
   const pPwd = String(primaryParent?.password || '');
+  const pColourRaw = String(primaryParent?.colour || '').trim();
+  const pColour = pColourRaw || '#4f46e5';
 
-  if (!pUser || !/^[a-z0-9_.-]+$/.test(pUser)) {
+  if (!pUser || !USERNAME_REGEX.test(pUser)) {
     return {
       ok: false,
       statusCode: 400,
       error: 'Parent username must contain only letters, numbers, dots, underscores, or hyphens.',
+    };
+  }
+  if (pColourRaw && !isValidHexColour(pColourRaw)) {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: 'Colour must be a valid hex value (e.g. #4f46e5).',
     };
   }
   const pCheck = validatePasswordForRole(pPwd, 'parent');
@@ -245,6 +255,8 @@ export async function completeInitialSetup(
     const role = m.role === 'parent' ? 'parent' : 'child';
     const password = String(m.password || '');
     const haKey = String(m.ha_key || '').trim() || null;
+    const colourRaw = String(m.colour || '').trim();
+    const colour = colourRaw || (role === 'parent' ? '#7c3aed' : '#0284c7');
 
     if (!username || !displayName) {
       return {
@@ -253,11 +265,18 @@ export async function completeInitialSetup(
         error: 'Each selected family member must have a username and display name.',
       };
     }
-    if (!/^[a-z0-9_.-]+$/.test(username)) {
+    if (!USERNAME_REGEX.test(username)) {
       return {
         ok: false,
         statusCode: 400,
         error: `Username "${username}" contains invalid characters.`,
+      };
+    }
+    if (colourRaw && !isValidHexColour(colourRaw)) {
+      return {
+        ok: false,
+        statusCode: 400,
+        error: 'Colour must be a valid hex value (e.g. #4f46e5).',
       };
     }
     if (seenUsernames.has(username)) {
@@ -285,7 +304,7 @@ export async function completeInitialSetup(
       ha_key: haKey,
       attends_school: role === 'child' ? 1 : 0,
       notify_on_completion: role === 'parent' ? 1 : 0,
-      colour: String(m.colour || (role === 'parent' ? '#7c3aed' : '#0284c7')),
+      colour,
       avatar_emoji: String(m.avatar_emoji || (role === 'parent' ? '👩' : '🧒')),
     });
   }
@@ -326,7 +345,7 @@ export async function completeInitialSetup(
       null,
       0,
       1,
-      String(primaryParent?.colour || '#4f46e5'),
+      pColour,
       String(primaryParent?.avatar_emoji || '👨'),
       10,
       nowIso

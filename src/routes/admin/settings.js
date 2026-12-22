@@ -1,4 +1,5 @@
 import { getJsonSetting, getSetting, setSetting } from '../../db/index.js';
+import { isValidHHMM, isValidIsoDate } from '../../domain/validation.js';
 import { logEvent } from '../../services/events.js';
 import { sendTestPush } from '../../services/notifications.js';
 import { formatDueHuman, requireParent } from '../helpers.js';
@@ -54,6 +55,7 @@ export function registerAdminSettingsRoutes(app, { db, clock, pushService }) {
       rotaAnchorMonday,
       rotaOffset,
       saved: request.query?.saved === '1',
+      errorMsg: request.query?.err ? String(request.query.err) : null,
       pushConfigured: Boolean(pushService?.isConfigured()),
       hasPushSub: (subCountMap.get(request.member.id) || 0) > 0,
       members,
@@ -68,34 +70,59 @@ export function registerAdminSettingsRoutes(app, { db, clock, pushService }) {
     { preHandler: requireParent, preValidation: app.csrfProtection },
     async (request, reply) => {
       const b = request.body || {};
-      const quietStart = String(b.quiet_start || '21:00');
-      const quietEnd = String(b.quiet_end || '06:30');
-      const schoolStart = String(b.school_start || '08:30');
-      const schoolEnd = String(b.school_end || '15:30');
+      const quietStart = String(b.quiet_start || '21:00').trim();
+      const quietEnd = String(b.quiet_end || '06:30').trim();
+      const schoolStart = String(b.school_start || '08:30').trim();
+      const schoolEnd = String(b.school_end || '15:30').trim();
       const rawDays = Array.isArray(b.school_days)
         ? b.school_days
         : b.school_days
           ? [b.school_days]
           : [1, 2, 3, 4, 5];
-      const schoolDays = rawDays.map(Number).filter((d) => d >= 1 && d <= 7);
+      const schoolDays = rawDays.map(Number).filter((d) => Number.isInteger(d) && d >= 1 && d <= 7);
 
-      setSetting(db, 'quiet_hours', JSON.stringify({ start: quietStart, end: quietEnd }));
-      setSetting(
-        db,
-        'school_hours',
-        JSON.stringify({ days: schoolDays, start: schoolStart, end: schoolEnd })
-      );
-      if (b.rota_anchor_monday) {
-        setSetting(db, 'rota_anchor_monday', String(b.rota_anchor_monday));
-      }
-      if (b.rota_offset !== undefined && b.rota_offset !== '') {
-        setSetting(db, 'rota_offset', String(Number(b.rota_offset) || 0));
+      if (
+        !isValidHHMM(quietStart) ||
+        !isValidHHMM(quietEnd) ||
+        !isValidHHMM(schoolStart) ||
+        !isValidHHMM(schoolEnd)
+      ) {
+        return reply.redirect('/admin/settings?err=Times+must+be+valid+HH:MM+values');
       }
 
-      logEvent(db, clock, {
-        actor: request.member.username,
-        type: 'settings_updated',
+      const anchorMonday =
+        b.rota_anchor_monday !== undefined ? String(b.rota_anchor_monday).trim() : '';
+      if (anchorMonday && !isValidIsoDate(anchorMonday)) {
+        return reply.redirect('/admin/settings?err=Anchor+Monday+must+be+a+valid+date');
+      }
+
+      const hasRotaOffset = b.rota_offset !== undefined && String(b.rota_offset).trim() !== '';
+      const rotaOffset = hasRotaOffset ? Number(b.rota_offset) : null;
+      if (hasRotaOffset && !Number.isInteger(rotaOffset)) {
+        return reply.redirect('/admin/settings?err=Rota+offset+must+be+a+whole+number');
+      }
+
+      const tx = db.transaction(() => {
+        setSetting(db, 'quiet_hours', JSON.stringify({ start: quietStart, end: quietEnd }));
+        setSetting(
+          db,
+          'school_hours',
+          JSON.stringify({ days: schoolDays, start: schoolStart, end: schoolEnd })
+        );
+        if (anchorMonday) {
+          setSetting(db, 'rota_anchor_monday', anchorMonday);
+        }
+        if (hasRotaOffset) {
+          setSetting(db, 'rota_offset', String(rotaOffset));
+        }
+
+        logEvent(db, clock, {
+          actor: request.member.username,
+          type: 'settings_updated',
+        });
       });
+      tx();
+
       return reply.redirect('/admin/settings?saved=1');
     }
   );

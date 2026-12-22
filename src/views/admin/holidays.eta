@@ -4,6 +4,10 @@
   <h1>Holidays & Chore Pauses</h1>
 </section>
 
+<% if (it.errorMsg) { %>
+  <div class="alert alert-danger" role="alert">❌ <%= it.errorMsg %></div>
+<% } %>
+
 <div class="card">
   <h2>Schedule Holiday or Pause</h2>
   <form action="/admin/holidays" method="post" class="stack-form">

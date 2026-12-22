@@ -61,14 +61,32 @@ describe('first-time /setup wizard', () => {
     expect(weakRes.statusCode).toBe(400);
     expect(weakRes.body).toContain('at least 12 characters');
     expect(db.prepare('SELECT COUNT(*) AS c FROM members').get().c).toBe(0);
+    const retryCsrf = /name="_csrf"\s+value="([^"]+)"/.exec(weakRes.body)?.[1];
+    expect(retryCsrf).toBeTruthy();
 
-    // Valid setup with 1 parent + 2 children + starter chore sets
+    // Rejects invalid hex colour
+    const badColourRes = await app.inject({
+      method: 'POST',
+      url: '/setup',
+      headers: { cookie },
+      payload: {
+        _csrf: retryCsrf,
+        parent_username: 'dad',
+        parent_display_name: 'Dad',
+        parent_password: 'DadPassword123!',
+        parent_colour: '#000; } body { color: red',
+      },
+    });
+    expect(badColourRes.statusCode).toBe(400);
+    expect(badColourRes.body).toContain('valid hex');
+
+    // Valid setup with 1 parent + 2 children + starter chore sets (using CSRF token from re-rendered 400 page)
     const okRes = await app.inject({
       method: 'POST',
       url: '/setup',
       headers: { cookie },
       payload: {
-        _csrf: csrf,
+        _csrf: retryCsrf,
         parent_username: 'dad',
         parent_display_name: 'Dad',
         parent_password: 'DadPassword123!',

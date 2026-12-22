@@ -1,6 +1,8 @@
 import { DateTime } from 'luxon';
+import { parseAssignment } from '../domain/assignment.js';
 import { computeMemberLockState } from '../domain/locks.js';
 import { isDateInHoliday } from '../domain/holidays.js';
+import { canUndoByMember } from '../domain/occurrences.js';
 import { getWeekKey } from '../domain/weeks.js';
 
 /**
@@ -43,22 +45,59 @@ export async function requireParent(request, reply) {
 }
 
 /**
- * Verify Origin or Referer matches Host on JSON fetch POSTs (defense-in-depth alongside SameSite=Lax).
+ * Create a preHandler that verifies Sec-Fetch-Site, Origin, or Referer matches Host on JSON fetch POSTs
+ * (defense-in-depth alongside SameSite=Lax). Only trusts X-Forwarded-Host when TRUST_PROXY is true.
+ * @param {{ TRUST_PROXY?: boolean }} [config]
  */
-export async function verifyOriginHost(request, reply) {
-  const origin = request.headers.origin;
-  const host = request.headers['x-forwarded-host'] || request.headers.host;
-  if (origin && host) {
-    try {
-      const originHost = new URL(origin).host;
-      if (originHost !== host) {
+export function createVerifyOriginHost(config = {}) {
+  const trustProxy = Boolean(config.TRUST_PROXY);
+  return async function verifyOriginHostHandler(request, reply) {
+    const secFetchSite = request.headers['sec-fetch-site'];
+    if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
+      return reply.code(403).send({ error: 'Cross-site request blocked' });
+    }
+
+    const rawForwarded = trustProxy ? request.headers['x-forwarded-host'] : null;
+    const expectedHost = rawForwarded
+      ? String(rawForwarded).split(',')[0].trim().toLowerCase()
+      : String(request.headers.host || '')
+          .trim()
+          .toLowerCase();
+
+    const origin = request.headers.origin;
+    if (origin) {
+      if (origin === 'null') {
         return reply.code(403).send({ error: 'Origin mismatch' });
       }
-    } catch {
-      return reply.code(403).send({ error: 'Invalid Origin' });
+      try {
+        const originHost = new URL(origin).host.toLowerCase();
+        if (expectedHost && originHost !== expectedHost) {
+          return reply.code(403).send({ error: 'Origin mismatch' });
+        }
+      } catch {
+        return reply.code(403).send({ error: 'Invalid Origin' });
+      }
+      return;
     }
-  }
+
+    const referer = request.headers.referer;
+    if (referer) {
+      try {
+        const refererHost = new URL(referer).host.toLowerCase();
+        if (expectedHost && refererHost !== expectedHost) {
+          return reply.code(403).send({ error: 'Origin mismatch' });
+        }
+      } catch {
+        return reply.code(403).send({ error: 'Invalid Referer' });
+      }
+    }
+  };
 }
+
+/**
+ * Default verifyOriginHost (does not trust X-Forwarded-Host).
+ */
+export const verifyOriginHost = createVerifyOriginHost({ TRUST_PROXY: false });
 
 /**
  * Format an ISO timestamp in Europe/London for human display.
@@ -88,6 +127,7 @@ export function formatDateHuman(dateStr, tz = 'Europe/London') {
 export function buildMemberSummary(db, clock, member) {
   const nowDt = clock.now();
   const nowIso = clock.nowIso();
+  const nowMillis = clock.nowMillis();
   const todayStartIso = nowDt.startOf('day').toUTC().toISO();
   const todayEndIso = nowDt.endOf('day').toUTC().toISO();
   const weekMondayStr = getWeekKey(nowDt, clock.tz);
@@ -102,12 +142,17 @@ export function buildMemberSummary(db, clock, member) {
        FROM occurrences o
        JOIN chores c ON c.id = o.chore_id
        WHERE o.member_id = ?
+         AND (o.status IN ('open', 'pending_approval') OR (o.status = 'done' AND o.done_at >= ?))
        ORDER BY o.due_at ASC, o.id ASC`
     )
-    .all(member.id);
+    .all(member.id, todayStartIso);
 
   const override = db.prepare('SELECT * FROM overrides WHERE member_id = ?').get(member.id);
   const lockInfo = computeMemberLockState({ member, occurrences: allOccs, override, nowIso });
+
+  const hasNextOccStmt = db.prepare(
+    'SELECT 1 FROM occurrences WHERE chore_id = ? AND id > ? LIMIT 1'
+  );
 
   const overdue = [];
   const dueToday = [];
@@ -135,9 +180,20 @@ export function buildMemberSummary(db, clock, member) {
         thisWeek.push({ ...occ, dueHuman: formatDueHuman(occ.due_at, clock.tz, nowDt) });
       }
     } else if (occ.status === 'done' && occ.done_at && occ.done_at >= todayStartIso) {
-      const doneMs = Date.parse(occ.done_at);
-      const canUndo =
-        Number(occ.requires_approval) === 0 && clock.nowMillis() - doneMs <= 10 * 60 * 1000;
+      let isAlternate = false;
+      try {
+        isAlternate = parseAssignment(occ.assignment_json).type === 'alternate';
+      } catch {
+        isAlternate = false;
+      }
+      const hasNextAlternateOccurrence =
+        isAlternate && Number(occ.requires_approval) === 0
+          ? Boolean(hasNextOccStmt.get(occ.chore_id, occ.id))
+          : false;
+      const canUndo = canUndoByMember(occ, nowMillis, {
+        isAlternate,
+        hasNextAlternateOccurrence,
+      }).allowed;
       doneToday.push({
         ...occ,
         doneHuman: formatDueHuman(occ.done_at, clock.tz, nowDt),

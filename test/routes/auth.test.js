@@ -162,4 +162,127 @@ describe('auth & security routes', () => {
     expect(dadAdmin.statusCode).toBe(200);
     expect(dadAdmin.body).toContain('<a href="/admin" class="brand">');
   });
+
+  it('includes valid CSRF token on re-rendered 401 POST /login so immediate retry succeeds', async () => {
+    ctx = await createTestContext();
+    const getLogin = await ctx.app.inject({ method: 'GET', url: '/login' });
+    const csrf1 = /name="_csrf"\s+value="([^"]+)"/.exec(getLogin.body)[1];
+    const cookie = getLogin.cookies.map((c) => `${c.name}=${c.value}`).join('; ');
+
+    const badLogin = await ctx.app.inject({
+      method: 'POST',
+      url: '/login',
+      headers: { cookie },
+      payload: { _csrf: csrf1, username: 'son', password: 'wrongpassword' },
+    });
+    expect(badLogin.statusCode).toBe(401);
+    const csrf2Match = /name="_csrf"\s+value="([^"]+)"/.exec(badLogin.body);
+    expect(csrf2Match?.[1]).toBeTruthy();
+
+    const retryLogin = await ctx.app.inject({
+      method: 'POST',
+      url: '/login',
+      headers: { cookie },
+      payload: { _csrf: csrf2Match[1], username: 'son', password: 'TestPassword123!' },
+    });
+    expect(retryLogin.statusCode).toBe(302);
+    expect(retryLogin.headers.location).toBe('/me');
+  });
+
+  it('hardens verifyOriginHost, throttles session writes with cookie refresh, and sanitizes member.colour in CSP style tag', async () => {
+    ctx = await createTestContext();
+    const { cookieHeader: sonCookie } = await ctx.loginAs('son');
+
+    // Cross-site Sec-Fetch-Site blocked
+    const secFetchRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/push/unsubscribe',
+      headers: { cookie: sonCookie, 'sec-fetch-site': 'cross-site' },
+      payload: { endpoint: 'https://push.example/x' },
+    });
+    expect(secFetchRes.statusCode).toBe(403);
+
+    // Origin: null blocked
+    const nullOriginRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/push/unsubscribe',
+      headers: { cookie: sonCookie, host: 'chores.local', origin: 'null' },
+      payload: { endpoint: 'https://push.example/x' },
+    });
+    expect(nullOriginRes.statusCode).toBe(403);
+
+    // Mismatched Origin blocked
+    const badOriginRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/push/unsubscribe',
+      headers: { cookie: sonCookie, host: 'chores.local', origin: 'https://evil.example' },
+      payload: { endpoint: 'https://push.example/x' },
+    });
+    expect(badOriginRes.statusCode).toBe(403);
+
+    // Mismatched Referer blocked when Origin absent
+    const badRefererRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/push/unsubscribe',
+      headers: { cookie: sonCookie, host: 'chores.local', referer: 'https://evil.example/page' },
+      payload: { endpoint: 'https://push.example/x' },
+    });
+    expect(badRefererRes.statusCode).toBe(403);
+
+    // Spoofed X-Forwarded-Host ignored when TRUST_PROXY is false
+    const spoofedFwdRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/push/unsubscribe',
+      headers: {
+        cookie: sonCookie,
+        host: 'chores.local',
+        'x-forwarded-host': 'evil.example',
+        origin: 'https://evil.example',
+      },
+      payload: { endpoint: 'https://push.example/x' },
+    });
+    expect(spoofedFwdRes.statusCode).toBe(403);
+
+    // Session sliding is throttled within 5 minutes
+    const initialSession = ctx.db
+      .prepare('SELECT last_seen_at, expires_at FROM sessions LIMIT 1')
+      .get();
+    ctx.clock.advance({ minutes: 2 });
+    const quickHit = await ctx.app.inject({
+      method: 'GET',
+      url: '/me/summary.json',
+      headers: { cookie: sonCookie },
+    });
+    expect(quickHit.statusCode).toBe(200);
+    const afterQuick = ctx.db.prepare('SELECT last_seen_at FROM sessions LIMIT 1').get();
+    expect(afterQuick.last_seen_at).toBe(initialSession.last_seen_at);
+    expect(quickHit.cookies.some((c) => c.name === ctx.config.SESSION_COOKIE_NAME)).toBe(false);
+
+    // After >5 minutes, session slides AND cookie maxAge is refreshed
+    ctx.clock.advance({ minutes: 10 });
+    const laterHit = await ctx.app.inject({
+      method: 'GET',
+      url: '/me/summary.json',
+      headers: { cookie: sonCookie },
+    });
+    expect(laterHit.statusCode).toBe(200);
+    const afterLater = ctx.db.prepare('SELECT last_seen_at FROM sessions LIMIT 1').get();
+    expect(afterLater.last_seen_at).not.toBe(initialSession.last_seen_at);
+    expect(laterHit.cookies.some((c) => c.name === ctx.config.SESSION_COOKIE_NAME)).toBe(true);
+
+    // Defense-in-depth: even if DB has a malicious colour string, layout.eta omits --member-accent
+    ctx.db
+      .prepare(
+        "UPDATE members SET colour = '#000000; } body { background: red' WHERE username = 'son'"
+      )
+      .run();
+    const meWithBadColour = await ctx.app.inject({
+      method: 'GET',
+      url: '/me',
+      headers: { cookie: sonCookie },
+    });
+    expect(meWithBadColour.statusCode).toBe(200);
+    expect(meWithBadColour.body).not.toContain('--member-accent:');
+    expect(meWithBadColour.body).not.toContain('background: red');
+  });
 });

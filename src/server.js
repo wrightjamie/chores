@@ -11,7 +11,7 @@ import fastifyStatic from '@fastify/static';
 import fastifyView from '@fastify/view';
 import { Eta } from 'eta';
 
-import { systemClock } from './clock.js';
+import { createClock } from './clock.js';
 import { loadConfig } from './config.js';
 import { openDatabase } from './db/index.js';
 import { APP_VERSION } from './domain/version.js';
@@ -29,6 +29,24 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const VIEWS_DIR = path.join(__dirname, 'views');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
+const STATIC_SYSTEM_PATHS = new Set([
+  '/healthz',
+  '/favicon.ico',
+  '/styles.css',
+  '/app.js',
+  '/sw.js',
+  '/manifest.webmanifest',
+  '/offline.html',
+]);
+
+function isStaticOrSystemPath(pathname) {
+  return (
+    STATIC_SYSTEM_PATHS.has(pathname) ||
+    pathname.startsWith('/icons/') ||
+    pathname.startsWith('/api/v1/')
+  );
+}
+
 /**
  * Build and configure the Fastify application instance.
  * Accepts optional overrides for testing (in-memory DB, mocked clock, pushService, fetchImpl).
@@ -36,14 +54,16 @@ const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 export async function buildApp({
   config = loadConfig(),
   db = null,
-  clock = systemClock,
+  clock = null,
   pushService = null,
   fetchImpl = fetch,
   startScheduler = false,
   logger = true,
 } = {}) {
+  const effectiveClock = clock || createClock({ tz: config.TZ });
   const ownsDb = !db;
-  const database = db || openDatabase(config.DATABASE_PATH, { tz: config.TZ, now: clock.now() });
+  const database =
+    db || openDatabase(config.DATABASE_PATH, { tz: config.TZ, now: effectiveClock.now() });
 
   const app = Fastify({
     trustProxy: config.TRUST_PROXY,
@@ -58,7 +78,7 @@ export async function buildApp({
 
   const push =
     pushService ||
-    createPushService(database, clock, {
+    createPushService(database, effectiveClock, {
       vapidPublicKey: config.VAPID_PUBLIC_KEY,
       vapidPrivateKey: config.VAPID_PRIVATE_KEY,
       vapidSubject: config.VAPID_SUBJECT,
@@ -66,7 +86,7 @@ export async function buildApp({
     });
 
   const lockSyncFn = (memberIds = null) =>
-    recomputeAndSyncLocks(database, clock, {
+    recomputeAndSyncLocks(database, effectiveClock, {
       config,
       pushService: push,
       fetchImpl,
@@ -74,7 +94,7 @@ export async function buildApp({
       memberIds,
     });
 
-  const scheduler = createScheduler(database, clock, {
+  const scheduler = createScheduler(database, effectiveClock, {
     config,
     pushService: push,
     fetchImpl,
@@ -133,7 +153,7 @@ export async function buildApp({
     engine: { eta },
     root: VIEWS_DIR,
     layout: 'layout.eta',
-    defaultContext: { appVersion: APP_VERSION },
+    defaultContext: { appVersion: APP_VERSION, tz: effectiveClock.tz },
   });
 
   // Per-request CSP nonce, session resolution, and template locals
@@ -142,15 +162,44 @@ export async function buildApp({
     request.cspNonce = nonce;
     reply.raw.cspNonce = nonce;
 
+    const pathname = request.url.split('?')[0];
+    if (isStaticOrSystemPath(pathname)) {
+      request.member = null;
+      request.session = null;
+      reply.locals = {
+        member: null,
+        cspNonce: nonce,
+        currentPath: pathname,
+        myOutstandingCount: 0,
+        myOverdueCount: 0,
+        publicUrl: config.PUBLIC_URL,
+        vapidPublicKey: config.VAPID_PUBLIC_KEY || '',
+        appVersion: APP_VERSION,
+        tz: effectiveClock.tz,
+        csrfToken: '',
+      };
+      return;
+    }
+
     const rawSid = request.cookies?.[config.SESSION_COOKIE_NAME];
-    const resolved = getSession(database, clock, rawSid);
+    const resolved = getSession(database, effectiveClock, rawSid);
     request.member = resolved ? resolved.member : null;
     request.session = resolved ? resolved.session : null;
 
+    if (resolved?.refreshed && resolved.session.persistent && resolved.ttlSeconds) {
+      reply.setCookie(config.SESSION_COOKIE_NAME, rawSid, {
+        path: '/',
+        httpOnly: true,
+        secure: config.COOKIE_SECURE,
+        sameSite: 'lax',
+        maxAge: resolved.ttlSeconds,
+      });
+    }
+
     let myOutstandingCount = 0;
     let myOverdueCount = 0;
-    if (request.member) {
-      const nowIso = clock.nowIso();
+    if (request.member && !pathname.startsWith('/api/') && !pathname.endsWith('.json')) {
+      const nowIso = effectiveClock.nowIso();
       const row = database
         .prepare(
           `SELECT
@@ -167,30 +216,43 @@ export async function buildApp({
     reply.locals = {
       member: request.member,
       cspNonce: nonce,
-      currentPath: request.url.split('?')[0],
+      currentPath: pathname,
       myOutstandingCount,
       myOverdueCount,
       publicUrl: config.PUBLIC_URL,
       vapidPublicKey: config.VAPID_PUBLIC_KEY || '',
       appVersion: APP_VERSION,
+      tz: effectiveClock.tz,
       csrfToken: '',
     };
   });
 
   app.addHook('preHandler', async (request, reply) => {
-    // Generate CSRF token for GET HTML pages so forms can embed _csrf
+    // Generate CSRF token for non-API HTML routes (including POST handlers that re-render views)
+    const pathname = request.url.split('?')[0];
     if (
-      request.method === 'GET' &&
-      !request.url.startsWith('/api/') &&
-      !request.url.endsWith('.json')
+      !isStaticOrSystemPath(pathname) &&
+      !pathname.startsWith('/api/') &&
+      !pathname.endsWith('.json')
     ) {
       reply.locals.csrfToken = reply.generateCsrf();
     }
   });
 
+  function ensureErrorCsrf(reply) {
+    try {
+      if (reply.locals && !reply.locals.csrfToken) {
+        reply.locals.csrfToken = reply.generateCsrf();
+      }
+    } catch {
+      // ignore if CSRF secret cannot be set on this response
+    }
+  }
+
   // Error handler for CSRF and unexpected errors
   app.setErrorHandler((err, request, reply) => {
     if (err.code === 'FST_CSRF_INVALID_TOKEN' || err.code === 'FST_CSRF_MISSING_SECRET') {
+      ensureErrorCsrf(reply);
       return reply.code(403).view('error.eta', {
         title: 'Security Check Failed',
         message: 'Invalid or expired form token. Please go back, refresh, and try again.',
@@ -198,6 +260,7 @@ export async function buildApp({
       });
     }
     if (err.statusCode === 429) {
+      ensureErrorCsrf(reply);
       return reply.code(429).view('error.eta', {
         title: 'Too Many Requests',
         message: 'Too many sign-in attempts. Please wait a minute and try again.',
@@ -211,6 +274,7 @@ export async function buildApp({
         .code(status)
         .send({ error: status >= 500 ? 'Internal server error' : err.message });
     }
+    ensureErrorCsrf(reply);
     return reply.code(status).view('error.eta', {
       title: 'Error',
       message: status >= 500 ? 'Something went wrong.' : err.message,
@@ -219,11 +283,23 @@ export async function buildApp({
   });
 
   // Register routes
-  registerSetupRoutes(app, { db: database, clock, config, scheduler });
-  registerPublicRoutes(app, { db: database, clock, config, scheduler });
-  registerMeRoutes(app, { db: database, clock, pushService: push, lockSyncFn });
-  registerAdminRoutes(app, { db: database, clock, pushService: push, lockSyncFn, scheduler });
-  registerApiRoutes(app, { db: database, clock, config, pushService: push, lockSyncFn });
+  registerSetupRoutes(app, { db: database, clock: effectiveClock, config, scheduler });
+  registerPublicRoutes(app, { db: database, clock: effectiveClock, config, scheduler });
+  registerMeRoutes(app, { db: database, clock: effectiveClock, pushService: push, lockSyncFn });
+  registerAdminRoutes(app, {
+    db: database,
+    clock: effectiveClock,
+    pushService: push,
+    lockSyncFn,
+    scheduler,
+  });
+  registerApiRoutes(app, {
+    db: database,
+    clock: effectiveClock,
+    config,
+    pushService: push,
+    lockSyncFn,
+  });
 
   if (startScheduler) {
     scheduler.start(60_000);
@@ -236,16 +312,40 @@ export async function buildApp({
     }
   });
 
-  app.decorate('chores', { db: database, clock, scheduler, pushService: push, config });
+  app.decorate('chores', {
+    db: database,
+    clock: effectiveClock,
+    scheduler,
+    pushService: push,
+    config,
+  });
   return app;
 }
 
 // Start server when run directly
-const isDirect = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/'));
+const isDirect =
+  Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isDirect) {
   const config = loadConfig();
   const app = await buildApp({ config, startScheduler: true });
+
+  let shuttingDown = false;
+  const shutdown = async (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    app.log.info({ signal }, 'Shutting down gracefully');
+    try {
+      await app.close();
+      process.exit(0);
+    } catch (err) {
+      app.log.error({ err }, 'Error during graceful shutdown');
+      process.exit(1);
+    }
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+
   try {
     await app.listen({ port: config.PORT, host: '0.0.0.0' });
   } catch (err) {

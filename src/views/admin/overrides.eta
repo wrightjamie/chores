@@ -4,6 +4,10 @@
   <h1>Device Lock Overrides</h1>
 </section>
 
+<% if (it.errorMsg) { %>
+  <div class="alert alert-danger" role="alert">❌ <%= it.errorMsg %></div>
+<% } %>
+
 <% for (const m of it.members) { %>
   <div class="card">
     <h2><%= m.avatar_emoji %> <%= m.display_name %></h2>

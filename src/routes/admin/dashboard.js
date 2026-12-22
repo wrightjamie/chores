@@ -5,7 +5,9 @@ import {
   computeReturnDateFromEndDate,
 } from '../../domain/holidays.js';
 import { computeMemberLockState } from '../../domain/locks.js';
+import { isValidIsoDate } from '../../domain/validation.js';
 import { logEvent } from '../../services/events.js';
+import { loadLockStateInputs } from '../../services/homeassistant.js';
 import {
   approveOccurrence,
   cancelPendingTriggerRun,
@@ -49,12 +51,16 @@ function buildAdminDashboardData(db, clock) {
   const members = db
     .prepare('SELECT * FROM members ORDER BY role ASC, sort_order ASC, id ASC')
     .all();
+  const { occurrencesByMember, overridesByMember } = loadLockStateInputs(
+    db,
+    members.map((m) => m.id)
+  );
   const lockRows = db.prepare('SELECT * FROM lock_state').all();
   const lockStateMap = new Map(lockRows.map((r) => [r.member_id, r]));
 
   const memberCards = members.map((m) => {
-    const occs = db.prepare('SELECT * FROM occurrences WHERE member_id = ?').all(m.id);
-    const override = db.prepare('SELECT * FROM overrides WHERE member_id = ?').get(m.id);
+    const occs = occurrencesByMember.get(m.id) || [];
+    const override = overridesByMember.get(m.id) || null;
     const computed = computeMemberLockState({ member: m, occurrences: occs, override, nowIso });
     const ls = lockStateMap.get(m.id);
     const isLockedOut = Boolean(m.locked_until && m.locked_until > nowIso);
@@ -142,6 +148,7 @@ export function registerAdminDashboardRoutes(
       title: 'Parent Dashboard',
       ...data,
       flashMsg: request.query?.msg ? String(request.query.msg) : null,
+      errorMsg: request.query?.err ? String(request.query.err) : null,
     });
   });
 
@@ -160,6 +167,7 @@ export function registerAdminDashboardRoutes(
         locked: m.computed.locked,
         outstanding: m.computed.outstanding,
         overdue: m.computed.overdue,
+        pendingApproval: m.computed.pending_approval,
         lastResult: m.lastResult,
       })),
     });
@@ -259,14 +267,18 @@ export function registerAdminDashboardRoutes(
         deadlineOverride = { mode: 'time', value: String(request.body.deadline_time) };
       }
 
-      await fireTrigger(db, clock, {
-        slug: request.params.slug,
-        firedBy: request.member.username,
-        warningMinutesOverride: warningOverride,
-        deadlineOverride,
-        pushService,
-        lockSyncFn,
-      });
+      try {
+        await fireTrigger(db, clock, {
+          slug: request.params.slug,
+          firedBy: request.member.username,
+          warningMinutesOverride: warningOverride,
+          deadlineOverride,
+          pushService,
+          lockSyncFn,
+        });
+      } catch {
+        return reply.redirect('/admin?err=Invalid+trigger+options');
+      }
       return reply.redirect('/admin');
     }
   );
@@ -328,8 +340,12 @@ export function registerAdminDashboardRoutes(
         endDate = computeEndDateUntilNextMonday(todayDt, clock.tz);
       } else if (preset === 'until_resumed' && type === 'chore_pause') {
         endDate = null;
-      } else if (preset === 'custom' && request.body?.return_date) {
-        endDate = computeHolidayEndDateFromReturnDate(String(request.body.return_date));
+      } else if (preset === 'custom') {
+        const returnDate = String(request.body?.return_date || '').trim();
+        if (!isValidIsoDate(returnDate)) {
+          return reply.redirect('/admin?err=Please+select+a+valid+return+date');
+        }
+        endDate = computeHolidayEndDateFromReturnDate(returnDate);
         if (endDate < startDate) endDate = startDate;
       }
 

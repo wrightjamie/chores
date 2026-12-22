@@ -41,9 +41,54 @@ async function postWithRetry(url, payload, { fetchImpl = fetch, retryDelaysMs = 
   return { ok: false, error: lastError?.message || 'Webhook delivery failed' };
 }
 
+const syncQueues = new WeakMap();
+
+/**
+ * Load open/pending occurrences and overrides for a set of member IDs using two bounded queries.
+ * @param {import('better-sqlite3').Database} db
+ * @param {number[]} memberIds
+ */
+export function loadLockStateInputs(db, memberIds) {
+  const occurrencesByMember = new Map();
+  const overridesByMember = new Map();
+  if (!memberIds || memberIds.length === 0) {
+    return { occurrencesByMember, overridesByMember };
+  }
+
+  for (const id of memberIds) {
+    occurrencesByMember.set(id, []);
+    overridesByMember.set(id, null);
+  }
+
+  const placeholders = memberIds.map(() => '?').join(', ');
+  const occurrences = db
+    .prepare(
+      `SELECT * FROM occurrences
+       WHERE status IN ('open', 'pending_approval')
+         AND member_id IN (${placeholders})
+       ORDER BY due_at ASC, id ASC`
+    )
+    .all(...memberIds);
+
+  for (const occ of occurrences) {
+    occurrencesByMember.get(occ.member_id)?.push(occ);
+  }
+
+  const overrides = db
+    .prepare(`SELECT * FROM overrides WHERE member_id IN (${placeholders})`)
+    .all(...memberIds);
+
+  for (const ov of overrides) {
+    overridesByMember.set(ov.member_id, ov);
+  }
+
+  return { occurrencesByMember, overridesByMember };
+}
+
 /**
  * Recompute lock states for all (or selected) ha_key members, update lock_state table,
  * send Home Assistant webhook on change or reconciliation interval, and send unlock notifications.
+ * Serialized per database instance so concurrent scheduler ticks and route actions cannot interleave.
  *
  * @param {import('better-sqlite3').Database} db
  * @param {ReturnType<import('../clock.js').createClock>} clock
@@ -56,7 +101,14 @@ async function postWithRetry(url, payload, { fetchImpl = fetch, retryDelaysMs = 
  *   retryDelaysMs?: number[],
  * }} [options]
  */
-export async function recomputeAndSyncLocks(
+export function recomputeAndSyncLocks(db, clock, options = {}) {
+  const prev = syncQueues.get(db) || Promise.resolve();
+  const next = prev.catch(() => {}).then(() => runRecomputeAndSyncLocks(db, clock, options));
+  syncQueues.set(db, next);
+  return next;
+}
+
+async function runRecomputeAndSyncLocks(
   db,
   clock,
   {
@@ -77,19 +129,35 @@ export async function recomputeAndSyncLocks(
     .all()
     .filter((m) => !memberIds || memberIds.includes(m.id));
 
+  const targetIds = members.map((m) => m.id);
+  const { occurrencesByMember, overridesByMember } = loadLockStateInputs(db, targetIds);
+  const lockRows = db.prepare('SELECT * FROM lock_state').all();
+  const lockStateMap = new Map(lockRows.map((r) => [r.member_id, r]));
+
+  const upsertLockState = db.prepare(
+    `INSERT INTO lock_state (member_id, locked, overdue_count, changed_at, last_sent_at, last_result)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(member_id) DO UPDATE SET
+       locked = excluded.locked,
+       overdue_count = excluded.overdue_count,
+       changed_at = excluded.changed_at,
+       last_sent_at = excluded.last_sent_at,
+       last_result = excluded.last_result`
+  );
+
   const results = [];
 
   for (const member of members) {
-    const occurrences = db.prepare('SELECT * FROM occurrences WHERE member_id = ?').all(member.id);
-    const override = db.prepare('SELECT * FROM overrides WHERE member_id = ?').get(member.id);
-    const prevState = db.prepare('SELECT * FROM lock_state WHERE member_id = ?').get(member.id);
+    const occurrences = occurrencesByMember.get(member.id) || [];
+    const override = overridesByMember.get(member.id) || null;
+    const prevState = lockStateMap.get(member.id) || null;
 
     const computed = computeMemberLockState({ member, occurrences, override, nowIso });
     const prevLocked = prevState ? prevState.locked === 1 : false;
     const prevOverdue = prevState ? prevState.overdue_count : 0;
 
-    const changed =
-      !prevState || prevLocked !== computed.locked || prevOverdue !== computed.overdue;
+    const lockTransition = prevLocked !== computed.locked;
+    const changed = !prevState || lockTransition || prevOverdue !== computed.overdue;
     const unlockedTransition = prevState && prevLocked && !computed.locked;
 
     const reconcileDue =
@@ -97,7 +165,7 @@ export async function recomputeAndSyncLocks(
       !prevState?.last_sent_at ||
       Date.parse(nowIso) - Date.parse(prevState.last_sent_at) >= reconcileMinutes * 60 * 1000;
 
-    const changedAt = changed ? nowIso : prevState.changed_at;
+    const changedAt = !prevState || lockTransition ? nowIso : prevState.changed_at;
 
     let lastSentAt = prevState?.last_sent_at || null;
     let lastResult = prevState?.last_result || null;
@@ -132,18 +200,16 @@ export async function recomputeAndSyncLocks(
       }
     }
 
-    db.prepare(
-      `INSERT INTO lock_state (member_id, locked, overdue_count, changed_at, last_sent_at, last_result)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(member_id) DO UPDATE SET
-         locked = excluded.locked,
-         overdue_count = excluded.overdue_count,
-         changed_at = excluded.changed_at,
-         last_sent_at = excluded.last_sent_at,
-         last_result = excluded.last_result`
-    ).run(member.id, computed.locked ? 1 : 0, computed.overdue, changedAt, lastSentAt, lastResult);
+    upsertLockState.run(
+      member.id,
+      computed.locked ? 1 : 0,
+      computed.overdue,
+      changedAt,
+      lastSentAt,
+      lastResult
+    );
 
-    if (changed) {
+    if (lockTransition) {
       logEvent(db, clock, {
         actor: 'system',
         type: computed.locked ? 'member_locked' : 'member_unlocked',

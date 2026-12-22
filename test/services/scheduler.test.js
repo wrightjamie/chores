@@ -118,4 +118,77 @@ describe('scheduler & occurrences integration', () => {
 
     db.close();
   });
+
+  it('coalesces explicit tick() while running and prunes expired sessions', async () => {
+    const clock = createClock({ fixed: '2026-12-14T08:00:00' });
+    const db = openDatabase(':memory:', { tz: clock.tz, now: clock.now() });
+    await seedDatabase(db, clock, { defaultPassword: 'TestPassword123!' });
+    const son = db.prepare("SELECT * FROM members WHERE username = 'son'").get();
+
+    // Seed one expired session and one active session
+    db.prepare(
+      `INSERT INTO sessions (id, member_id, created_at, last_seen_at, expires_at, persistent)
+       VALUES ('expired-sid', ?, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z', 1),
+              ('active-sid', ?, '2026-12-14T07:00:00.000Z', '2026-12-14T07:00:00.000Z', '2026-12-28T00:00:00.000Z', 1)`
+    ).run(son.id, son.id);
+
+    let releaseFetch;
+    const fetchStarted = new Promise((resolve) => {
+      releaseFetch = resolve;
+    });
+    let unblockFetch;
+    const fetchGate = new Promise((resolve) => {
+      unblockFetch = resolve;
+    });
+    let calls = 0;
+    const fetchImpl = async () => {
+      calls += 1;
+      if (calls === 1) {
+        releaseFetch();
+        await fetchGate;
+      }
+      return { ok: true, status: 200 };
+    };
+
+    const scheduler = createScheduler(db, clock, {
+      config: { HA_WEBHOOK_URL: 'http://ha.local/hook', LOCK_RECONCILE_MINUTES: 5 },
+      fetchImpl,
+    });
+
+    const firstTick = scheduler.tick();
+    await fetchStarted;
+
+    // Insert a chore_pause while the first tick is waiting on webhook I/O
+    db.prepare(
+      "INSERT INTO holidays (type, label, start_date, end_date) VALUES ('chore_pause', 'In-flight pause', '2026-12-14', '2026-12-20')"
+    ).run();
+
+    // Explicit follow-up tick() must NOT be skipped; skipIfRunning tick() must skip
+    const skipped = await scheduler.tick({ skipIfRunning: true });
+    expect(skipped.skipped).toBe(true);
+
+    const followUp = scheduler.tick();
+    unblockFetch();
+
+    const [r1, r2] = await Promise.all([firstTick, followUp]);
+    expect(r1.skipped).toBe(false);
+    expect(r2.skipped).toBe(false);
+
+    // Follow-up tick cancelled open non-trigger occurrences created during tick 1
+    const remainingOpen = db
+      .prepare(
+        "SELECT COUNT(*) AS c FROM occurrences WHERE status = 'open' AND trigger_run_id IS NULL"
+      )
+      .get().c;
+    expect(remainingOpen).toBe(0);
+
+    // Expired session pruned, active session kept
+    const sessionIds = db
+      .prepare('SELECT id FROM sessions')
+      .all()
+      .map((r) => r.id);
+    expect(sessionIds).toEqual(['active-sid']);
+
+    db.close();
+  });
 });

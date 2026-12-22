@@ -95,9 +95,9 @@
 </section>
 
 <% if (s.overdue.length > 0) { %>
-<section class="chore-section" aria-labelledby="overdue-heading">
-  <h2 id="overdue-heading" class="heading-danger">Overdue (<%= s.overdue.length %>)</h2>
-  <ul class="chore-list">
+<section class="chore-section" data-overdue-section aria-labelledby="overdue-heading">
+  <h2 id="overdue-heading" class="heading-danger">Overdue (<span data-overdue-count><%= s.overdue.length %></span>)</h2>
+  <ul class="chore-list" data-overdue-list>
     <% for (const occ of s.overdue) { %>
       <%~ include('./components/chore-row.eta', { occ, variant: 'overdue', csrfToken: it.csrfToken }) %>
     <% } %>
@@ -105,12 +105,12 @@
 </section>
 <% } %>
 
-<section class="chore-section" aria-labelledby="today-heading">
-  <h2 id="today-heading">Due today (<%= s.dueToday.length %>)</h2>
+<section class="chore-section" data-today-section aria-labelledby="today-heading">
+  <h2 id="today-heading">Due today (<span data-today-count><%= s.dueToday.length %></span>)</h2>
   <% if (s.dueToday.length === 0) { %>
     <p class="muted card">Nothing else due today 🎉</p>
   <% } else { %>
-    <ul class="chore-list">
+    <ul class="chore-list" data-today-list>
       <% for (const occ of s.dueToday) { %>
         <%~ include('./components/chore-row.eta', { occ, variant: 'default', csrfToken: it.csrfToken }) %>
       <% } %>
@@ -118,24 +118,22 @@
   <% } %>
 </section>
 
-<% if (s.waitingCheck.length > 0) { %>
-<section class="chore-section" aria-labelledby="waiting-heading">
-  <h2 id="waiting-heading">Waiting for parent check 👀 (<%= s.waitingCheck.length %>)</h2>
-  <ul class="chore-list">
+<section class="chore-section" id="waiting-check-section" aria-labelledby="waiting-heading" <%= s.waitingCheck.length === 0 ? 'hidden' : '' %>>
+  <h2 id="waiting-heading">Waiting for parent check 👀 (<span data-waiting-count><%= s.waitingCheck.length %></span>)</h2>
+  <ul class="chore-list" id="waiting-check-list">
     <% for (const occ of s.waitingCheck) { %>
       <%~ include('./components/chore-row.eta', { occ, variant: 'pending', csrfToken: it.csrfToken }) %>
     <% } %>
   </ul>
 </section>
-<% } %>
 
 <% if (s.thisWeek.length > 0) { %>
-<section class="chore-section">
+<section class="chore-section" data-week-section>
   <details class="week-details">
     <summary>
-      This week: <%= s.thisWeek.length %> outstanding<%= s.nextThisWeekDue ? `, next due ${s.nextThisWeekDue}` : '' %>
+      This week: <span data-week-count><%= s.thisWeek.length %></span> outstanding<%= s.nextThisWeekDue ? `, next due ${s.nextThisWeekDue}` : '' %>
     </summary>
-    <ul class="chore-list">
+    <ul class="chore-list" data-week-list>
       <% for (const occ of s.thisWeek) { %>
         <%~ include('./components/chore-row.eta', { occ, variant: 'default', btnStyle: 'btn-secondary', csrfToken: it.csrfToken }) %>
       <% } %>

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { computeMemberLockState } from '../domain/locks.js';
 import { APP_VERSION } from '../domain/version.js';
 import { verifyApiToken } from '../services/auth.js';
+import { loadLockStateInputs } from '../services/homeassistant.js';
 import { recordTestPushResponse } from '../services/notifications.js';
 import {
   approveOccurrence,
@@ -10,7 +11,7 @@ import {
   fireTrigger,
   undoOccurrence,
 } from '../services/occurrences.js';
-import { requireAuth, requireParent, verifyOriginHost } from './helpers.js';
+import { createVerifyOriginHost, requireAuth, requireParent } from './helpers.js';
 
 const subscribeSchema = z.object({
   endpoint: z.string().url(),
@@ -42,6 +43,8 @@ const fireBodySchema = z
   .optional();
 
 export function registerApiRoutes(app, { db, clock, config, pushService, lockSyncFn }) {
+  const verifyOrigin = createVerifyOriginHost(config);
+
   // VAPID public key for browser push subscription
   app.get('/api/push/vapid-public-key', { preHandler: requireAuth }, async (_request, reply) => {
     return reply.send({ publicKey: config.VAPID_PUBLIC_KEY || '' });
@@ -50,7 +53,7 @@ export function registerApiRoutes(app, { db, clock, config, pushService, lockSyn
   // POST /api/push/subscribe
   app.post(
     '/api/push/subscribe',
-    { preHandler: [requireAuth, verifyOriginHost] },
+    { preHandler: [requireAuth, verifyOrigin] },
     async (request, reply) => {
       const parsed = subscribeSchema.safeParse(request.body);
       if (!parsed.success) {
@@ -68,7 +71,7 @@ export function registerApiRoutes(app, { db, clock, config, pushService, lockSyn
   // POST /api/push/unsubscribe
   app.post(
     '/api/push/unsubscribe',
-    { preHandler: [requireAuth, verifyOriginHost] },
+    { preHandler: [requireAuth, verifyOrigin] },
     async (request, reply) => {
       const endpoint = request.body?.endpoint;
       if (typeof endpoint === 'string' && endpoint) {
@@ -81,7 +84,7 @@ export function registerApiRoutes(app, { db, clock, config, pushService, lockSyn
   // POST /api/push/tests/:id/respond — used by SW notification Yes/No actions
   app.post(
     '/api/push/tests/:id/respond',
-    { preHandler: [requireAuth, verifyOriginHost] },
+    { preHandler: [requireAuth, verifyOrigin] },
     async (request, reply) => {
       const parsed = testPushRespondSchema.safeParse(request.body);
       if (!parsed.success) {
@@ -103,7 +106,7 @@ export function registerApiRoutes(app, { db, clock, config, pushService, lockSyn
   // POST /api/occurrences/:id/done — used by SW notification action & progressive enhancement
   app.post(
     '/api/occurrences/:id/done',
-    { preHandler: [requireAuth, verifyOriginHost] },
+    { preHandler: [requireAuth, verifyOrigin] },
     async (request, reply) => {
       const occurrenceId = Number(request.params.id);
       const via = request.body?.via === 'notification' ? 'notification' : 'app';
@@ -124,7 +127,7 @@ export function registerApiRoutes(app, { db, clock, config, pushService, lockSyn
   // POST /api/occurrences/:id/undo — progressive enhancement toast undo
   app.post(
     '/api/occurrences/:id/undo',
-    { preHandler: [requireAuth, verifyOriginHost] },
+    { preHandler: [requireAuth, verifyOrigin] },
     async (request, reply) => {
       const occurrenceId = Number(request.params.id);
       const res = await undoOccurrence(db, clock, {
@@ -142,7 +145,7 @@ export function registerApiRoutes(app, { db, clock, config, pushService, lockSyn
   // POST /api/occurrences/:id/approve — parent-only (used by SW ✅ Approve action)
   app.post(
     '/api/occurrences/:id/approve',
-    { preHandler: [requireParent, verifyOriginHost] },
+    { preHandler: [requireParent, verifyOrigin] },
     async (request, reply) => {
       const occurrenceId = Number(request.params.id);
       const res = await approveOccurrence(db, clock, {
@@ -172,9 +175,14 @@ export function registerApiRoutes(app, { db, clock, config, pushService, lockSyn
       .prepare('SELECT * FROM members WHERE ha_key IS NOT NULL ORDER BY sort_order ASC, id ASC')
       .all();
 
+    const { occurrencesByMember, overridesByMember } = loadLockStateInputs(
+      db,
+      members.map((m) => m.id)
+    );
+
     const result = members.map((m) => {
-      const occs = db.prepare('SELECT * FROM occurrences WHERE member_id = ?').all(m.id);
-      const override = db.prepare('SELECT * FROM overrides WHERE member_id = ?').get(m.id);
+      const occs = occurrencesByMember.get(m.id) || [];
+      const override = overridesByMember.get(m.id) || null;
       const state = computeMemberLockState({ member: m, occurrences: occs, override, nowIso });
       return {
         ha_key: state.ha_key,

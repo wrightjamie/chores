@@ -586,17 +586,36 @@ export async function reassignOccurrence(
   if (!occ) {
     return { ok: false, statusCode: 404, error: 'Occurrence not found' };
   }
+  if (occ.status !== 'open' && occ.status !== 'pending_approval') {
+    return { ok: false, statusCode: 409, error: 'Occurrence cannot be reassigned' };
+  }
+  const targetMember = db.prepare('SELECT id FROM members WHERE id = ?').get(newMemberId);
+  if (!targetMember) {
+    return { ok: false, statusCode: 404, error: 'Member not found' };
+  }
   const oldMemberId = occ.member_id;
   if (oldMemberId === newMemberId) return { ok: true, occurrence: occ };
 
-  db.prepare('UPDATE occurrences SET member_id = ? WHERE id = ?').run(newMemberId, occ.id);
-  logEvent(db, clock, {
-    actor: parentMember.username,
-    type: 'occurrence_reassigned',
-    memberId: newMemberId,
-    occurrenceId: occ.id,
-    data: { oldMemberId, newMemberId },
+  const conflict = db
+    .prepare(
+      'SELECT id FROM occurrences WHERE chore_id = ? AND member_id = ? AND period_key = ? AND id != ?'
+    )
+    .get(occ.chore_id, newMemberId, occ.period_key, occ.id);
+  if (conflict) {
+    return { ok: false, statusCode: 409, error: 'Target member already has this occurrence' };
+  }
+
+  const tx = db.transaction(() => {
+    db.prepare('UPDATE occurrences SET member_id = ? WHERE id = ?').run(newMemberId, occ.id);
+    logEvent(db, clock, {
+      actor: parentMember.username,
+      type: 'occurrence_reassigned',
+      memberId: newMemberId,
+      occurrenceId: occ.id,
+      data: { oldMemberId, newMemberId },
+    });
   });
+  tx();
 
   if (lockSyncFn) {
     await lockSyncFn([oldMemberId, newMemberId]);

@@ -10,9 +10,10 @@
   <link rel="icon" href="/icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="/styles.css">
-  <% if ((it.member && it.member.colour) || it.pageStyle) { %>
+  <% const safeAccent = it.member && /^#[0-9a-fA-F]{6}$/.test(it.member.colour || '') ? it.member.colour : null; %>
+  <% if (safeAccent || it.pageStyle) { %>
   <style nonce="<%= it.cspNonce %>">
-    <% if (it.member && it.member.colour) { %>:root { --member-accent: <%= it.member.colour %>; }<% } %>
+    <% if (safeAccent) { %>:root { --member-accent: <%= safeAccent %>; }<% } %>
     <%~ it.pageStyle || '' %>
   </style>
   <% } %>
@@ -38,6 +39,7 @@
               <a
                 href="/me"
                 class="header-icon-btn <%= path === '/me' ? 'is-active' : '' %>"
+                data-header-me-link
                 aria-label="My Chores: <%= count %> outstanding"
                 title="My Chores (<%= count %> outstanding)"
                 <% if (path === '/me') { %> aria-current="page"<% } %>
@@ -47,7 +49,7 @@
                   <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
                 </svg>
                 <% if (count > 0) { %>
-                  <span class="corner-badge <%= countClass %>"><%= count %></span>
+                  <span class="corner-badge <%= countClass %>" data-header-badge><%= count %></span>
                 <% } %>
               </a>
             </li>
@@ -128,7 +130,7 @@
   <div id="toast-region" class="toast-region" role="status" aria-live="polite" hidden></div>
 
   <footer class="site-footer">
-    <p>Family Chores<% if (it.appVersion) { %> · v<%= it.appVersion %><% } %> · Europe/London</p>
+    <p>Family Chores<% if (it.appVersion) { %> · v<%= it.appVersion %><% } %> · <%= it.tz || 'Europe/London' %></p>
   </footer>
 </body>
 </html>

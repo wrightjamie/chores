@@ -57,27 +57,7 @@
   <h2 id="mc-overdue-heading" class="heading-danger">Overdue (<%= s.overdue.length %>)</h2>
   <ul class="chore-list">
     <% for (const occ of s.overdue) { %>
-      <li class="chore-row is-overdue">
-        <div class="chore-main">
-          <span class="chore-icon" aria-hidden="true"><%= occ.icon %></span>
-          <div>
-            <div class="chore-title"><%= occ.title %></div>
-            <div class="chore-meta">Was due <%= occ.dueHuman %></div>
-          </div>
-        </div>
-        <div class="qc-actions">
-          <form action="/admin/occurrences/<%= occ.id %>/done" method="post" class="inline-form">
-            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-            <input type="hidden" name="return_to" value="<%= returnTo %>">
-            <button type="submit" class="btn btn-danger btn-sm">Done</button>
-          </form>
-          <form action="/admin/occurrences/<%= occ.id %>/excuse" method="post" class="inline-form">
-            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-            <input type="hidden" name="return_to" value="<%= returnTo %>">
-            <button type="submit" class="btn btn-secondary btn-sm">Excuse</button>
-          </form>
-        </div>
-      </li>
+      <%~ include('../components/chore-row.eta', { occ, variant: 'overdue', mode: 'admin', returnTo, csrfToken: it.csrfToken }) %>
     <% } %>
   </ul>
 </section>
@@ -90,27 +70,7 @@
   <% } else { %>
     <ul class="chore-list">
       <% for (const occ of s.dueToday) { %>
-        <li class="chore-row">
-          <div class="chore-main">
-            <span class="chore-icon" aria-hidden="true"><%= occ.icon %></span>
-            <div>
-              <div class="chore-title"><%= occ.title %></div>
-              <div class="chore-meta">Due <%= occ.dueHuman %></div>
-            </div>
-          </div>
-          <div class="qc-actions">
-            <form action="/admin/occurrences/<%= occ.id %>/done" method="post" class="inline-form">
-              <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-              <input type="hidden" name="return_to" value="<%= returnTo %>">
-              <button type="submit" class="btn btn-primary btn-sm">Done</button>
-            </form>
-            <form action="/admin/occurrences/<%= occ.id %>/excuse" method="post" class="inline-form">
-              <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-              <input type="hidden" name="return_to" value="<%= returnTo %>">
-              <button type="submit" class="btn btn-secondary btn-sm">Excuse</button>
-            </form>
-          </div>
-        </li>
+        <%~ include('../components/chore-row.eta', { occ, variant: 'default', mode: 'admin', returnTo, csrfToken: it.csrfToken }) %>
       <% } %>
     </ul>
   <% } %>
@@ -121,28 +81,7 @@
   <h2 id="mc-waiting-heading">Waiting for check 👀 (<%= s.waitingCheck.length %>)</h2>
   <ul class="chore-list">
     <% for (const occ of s.waitingCheck) { %>
-      <li class="chore-row is-pending">
-        <div class="chore-main">
-          <span class="chore-icon" aria-hidden="true"><%= occ.icon %></span>
-          <div>
-            <div class="chore-title"><%= occ.title %></div>
-            <div class="chore-meta">Due <%= occ.dueHuman %></div>
-          </div>
-        </div>
-        <div class="qc-actions">
-          <form action="/admin/occurrences/<%= occ.id %>/approve" method="post" class="inline-form">
-            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-            <input type="hidden" name="return_to" value="<%= returnTo %>">
-            <button type="submit" class="btn btn-primary btn-sm">✅ Approve</button>
-          </form>
-          <form action="/admin/occurrences/<%= occ.id %>/reject" method="post" class="inline-form">
-            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-            <input type="hidden" name="return_to" value="<%= returnTo %>">
-            <input type="text" name="reason" placeholder="Reason" aria-label="Rejection reason" class="input-sm">
-            <button type="submit" class="btn btn-danger btn-sm">🔄 Reject</button>
-          </form>
-        </div>
-      </li>
+      <%~ include('../components/chore-row.eta', { occ, variant: 'pending', mode: 'admin', returnTo, csrfToken: it.csrfToken }) %>
     <% } %>
   </ul>
 </section>
@@ -153,27 +92,7 @@
   <h2 id="mc-week-heading">This week (<%= s.thisWeek.length %>)</h2>
   <ul class="chore-list">
     <% for (const occ of s.thisWeek) { %>
-      <li class="chore-row">
-        <div class="chore-main">
-          <span class="chore-icon" aria-hidden="true"><%= occ.icon %></span>
-          <div>
-            <div class="chore-title"><%= occ.title %></div>
-            <div class="chore-meta">Due <%= occ.dueHuman %></div>
-          </div>
-        </div>
-        <div class="qc-actions">
-          <form action="/admin/occurrences/<%= occ.id %>/done" method="post" class="inline-form">
-            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-            <input type="hidden" name="return_to" value="<%= returnTo %>">
-            <button type="submit" class="btn btn-secondary btn-sm">Done</button>
-          </form>
-          <form action="/admin/occurrences/<%= occ.id %>/excuse" method="post" class="inline-form">
-            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-            <input type="hidden" name="return_to" value="<%= returnTo %>">
-            <button type="submit" class="btn btn-secondary btn-sm">Excuse</button>
-          </form>
-        </div>
-      </li>
+      <%~ include('../components/chore-row.eta', { occ, variant: 'default', mode: 'admin', btnStyle: 'btn-secondary', returnTo, csrfToken: it.csrfToken }) %>
     <% } %>
   </ul>
 </section>
@@ -184,15 +103,7 @@
   <h2 id="mc-done-heading">Done today (<%= s.doneToday.length %>)</h2>
   <ul class="chore-list">
     <% for (const occ of s.doneToday) { %>
-      <li class="chore-row is-done">
-        <div class="chore-main">
-          <span class="chore-icon" aria-hidden="true">✅</span>
-          <div>
-            <div class="chore-title"><%= occ.title %></div>
-            <div class="chore-meta">Completed <%= occ.doneHuman %></div>
-          </div>
-        </div>
-      </li>
+      <%~ include('../components/chore-row.eta', { occ, variant: 'done', mode: 'admin', returnTo, csrfToken: it.csrfToken }) %>
     <% } %>
   </ul>
 </section>

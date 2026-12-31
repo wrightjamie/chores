@@ -25,6 +25,7 @@ export function hasAnyMembers(db) {
  *   includeHouseholdBins?: boolean,
  *   includeBedroomBins?: boolean,
  *   includeDinnerTrigger?: boolean,
+ *   includeBonusChores?: boolean,
  * }} options
  */
 export function seedStarterChores(
@@ -36,6 +37,7 @@ export function seedStarterChores(
     includeHouseholdBins = true,
     includeBedroomBins = true,
     includeDinnerTrigger = true,
+    includeBonusChores = false,
   } = {}
 ) {
   const nowIso = clock.nowIso();
@@ -48,6 +50,8 @@ export function seedStarterChores(
     icon = '✅',
     assignment,
     schedule,
+    isBonus = 0,
+    overdueImpactsJson = impacts,
     sortOrder = 0,
   }) {
     const existing = db.prepare('SELECT id FROM chores WHERE title = ?').get(title);
@@ -57,8 +61,8 @@ export function seedStarterChores(
         `INSERT INTO chores (
            title, description, icon, assignment_json, schedule_json,
            rotation_index, overdue_impacts_json, requires_approval,
-           pause_on_holiday, pause_on_school_holiday, active, sort_order, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, 0, ?, 0, 1, 0, 1, ?, ?, ?)`
+           pause_on_holiday, pause_on_school_holiday, is_bonus, active, sort_order, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, 0, ?, 0, 1, 0, ?, 1, ?, ?, ?)`
       )
       .run(
         title,
@@ -66,7 +70,8 @@ export function seedStarterChores(
         icon,
         JSON.stringify(assignment),
         JSON.stringify(schedule),
-        impacts,
+        overdueImpactsJson,
+        isBonus ? 1 : 0,
         sortOrder,
         nowIso,
         nowIso
@@ -91,6 +96,8 @@ export function seedStarterChores(
 
     upsertChore({
       title: 'Empty & fill the dishwasher',
+      description:
+        '5★: Clean items put away neatly, dirty items stacked properly, door closed.\n3★: Mostly done, a few items left out.\n1★: Started but incomplete.',
       icon: '🍽️',
       assignment: { type: 'rotate_weekly', member_ids: rotatedIds, week_offset: 0 },
       schedule: dailySchedule,
@@ -99,6 +106,8 @@ export function seedStarterChores(
 
     upsertChore({
       title: 'Take out the recycling',
+      description:
+        '5★: All recycling sorted, emptied into the right outside bin, and box returned.\n3★: Emptied but box left out or mixed items.\n1★: Only partially emptied.',
       icon: '♻️',
       assignment: {
         type: 'rotate_weekly',
@@ -132,6 +141,8 @@ export function seedStarterChores(
     for (const [title, interval, offset, pair, sortOrder] of bins) {
       upsertChore({
         title,
+        description:
+          '5★: Bin emptied to outside wheelie bin, fresh liner fitted, and bin put back.\n3★: Emptied without a fresh liner.\n1★: Left overflowing or bag left indoors.',
         icon: '🗑️',
         assignment: { type: 'alternate', member_ids: pair },
         schedule: binSchedule(interval, offset),
@@ -144,6 +155,8 @@ export function seedStarterChores(
     children.forEach((child, idx) => {
       upsertChore({
         title: `Empty ${child.display_name}'s bedroom bin`,
+        description:
+          '5★: Emptied to outside bin, new liner fitted, and tidy around the bin.\n3★: Emptied without a new liner.\n1★: Bag left inside or only partially emptied.',
         icon: '🗑️',
         assignment: { type: 'member', member_id: child.id },
         schedule: binSchedule(1, 0),
@@ -155,6 +168,8 @@ export function seedStarterChores(
   if (includeDinnerTrigger) {
     const fillDishwasherId = upsertChore({
       title: 'Fill the dishwasher',
+      description:
+        '5★: All dinner dishes loaded neatly, tablet added if full, sink cleared.\n3★: Most items loaded, a few left on side.\n1★: Partial load only.',
       icon: '🍽️',
       assignment: { type: 'rotate_weekly', member_ids: rotatedIds, week_offset: 0 },
       schedule: { type: 'trigger' },
@@ -163,6 +178,8 @@ export function seedStarterChores(
 
     const cleanTableId = upsertChore({
       title: 'Clean the table',
+      description:
+        '5★: Table cleared, crumbs swept, wiped clean with spray, chairs tucked in.\n3★: Cleared and wiped, crumbs or chairs missed.\n1★: Cleared only.',
       icon: '🧽',
       assignment: {
         type: 'rotate_weekly',
@@ -199,6 +216,20 @@ export function seedStarterChores(
     );
     insertTriggerItem.run(dinnerTrigger.id, fillDishwasherId, 1);
     insertTriggerItem.run(dinnerTrigger.id, cleanTableId, 2);
+  }
+
+  if (includeBonusChores) {
+    upsertChore({
+      title: 'Wash up the pans after dinner',
+      description:
+        '5★: All pans washed in hot soapy water, no grease left, dried and put away, sink wiped.\n3★: Washed cleanly and left neatly on the draining rack.\n1★: Needs re-washing or still greasy.',
+      icon: '🍳',
+      assignment: { type: 'any_child' },
+      schedule: { type: 'bonus' },
+      isBonus: 1,
+      overdueImpactsJson: '[]',
+      sortOrder: 90,
+    });
   }
 }
 

@@ -84,8 +84,12 @@ describe('schedule domain', () => {
     expect(fallWindows[1].appearsAt).toBe('2026-10-25T06:00:00.000Z');
   });
 
-  it('previews next 4 weeks and returns empty for trigger chores', () => {
+  it('previews next 4 weeks and returns empty for trigger and bonus chores', () => {
     expect(previewChoreNextWeeks({ type: 'trigger' }, '2026-12-14', '2026-12-14', 4)).toEqual([]);
+    expect(previewChoreNextWeeks({ type: 'bonus' }, '2026-12-14', '2026-12-14', 4)).toEqual([]);
+    expect(generateScheduleWindowsForWeek({ type: 'bonus' }, '2026-12-14', '2026-12-14')).toEqual(
+      []
+    );
     const preview = previewChoreNextWeeks(
       {
         type: 'every_n_weeks',

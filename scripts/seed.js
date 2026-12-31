@@ -120,6 +120,7 @@ export async function seedDatabase(db, clock = systemClock, { defaultPassword = 
     includeHouseholdBins: true,
     includeBedroomBins: true,
     includeDinnerTrigger: true,
+    includeBonusChores: true,
   });
 
   return { memberIds, generatedPasswords };

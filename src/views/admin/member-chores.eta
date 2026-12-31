@@ -27,6 +27,10 @@
   </form>
 </section>
 
+<% if (it.errorMsg) { %>
+  <div class="alert alert-danger" role="alert">❌ <%= it.errorMsg %></div>
+<% } %>
+
 <section class="me-hero card">
   <div class="me-hero-top">
     <div class="me-identity">
@@ -50,6 +54,11 @@
       hasOverdue: s.overdue.length > 0
     }) %>
   </div>
+
+  <%~ include('../components/weekly-score.eta', {
+    weeklyScore: it.weeklyScore,
+    labelId: 'mc-weekly-score-label'
+  }) %>
 </section>
 
 <% if (s.overdue.length > 0) { %>
@@ -58,6 +67,17 @@
   <ul class="chore-list">
     <% for (const occ of s.overdue) { %>
       <%~ include('../components/chore-row.eta', { occ, variant: 'overdue', mode: 'admin', returnTo, csrfToken: it.csrfToken }) %>
+    <% } %>
+  </ul>
+</section>
+<% } %>
+
+<% if (s.claimedBonus && s.claimedBonus.length > 0) { %>
+<section class="chore-section" aria-labelledby="mc-bonus-heading">
+  <h2 id="mc-bonus-heading">✨ Claimed Bonus Chores (<%= s.claimedBonus.length %>)</h2>
+  <ul class="chore-list">
+    <% for (const occ of s.claimedBonus) { %>
+      <%~ include('../components/chore-row.eta', { occ, variant: 'default', mode: 'admin', returnTo, csrfToken: it.csrfToken }) %>
     <% } %>
   </ul>
 </section>
@@ -98,12 +118,69 @@
 </section>
 <% } %>
 
-<% if (s.doneToday.length > 0) { %>
-<section class="chore-section" aria-labelledby="mc-done-heading">
-  <h2 id="mc-done-heading">Done today (<%= s.doneToday.length %>)</h2>
+<% const doneItems = (it.weeklyScore && it.weeklyScore.weeklyDoneItems) || []; %>
+<% if (doneItems.length > 0) { %>
+<%
+  const fmtScore = (n) => {
+    if (n == null || !Number.isFinite(Number(n))) return '';
+    const r = Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+    const f = r.toFixed(2);
+    return f.endsWith('0') ? r.toFixed(1) : f;
+  };
+%>
+<section class="chore-section" aria-labelledby="mc-rated-heading">
+  <h2 id="mc-rated-heading">This Week’s Completed Chores (<%= doneItems.length %>)</h2>
   <ul class="chore-list">
-    <% for (const occ of s.doneToday) { %>
-      <%~ include('../components/chore-row.eta', { occ, variant: 'done', mode: 'admin', returnTo, csrfToken: it.csrfToken }) %>
+    <% for (const occ of doneItems) { %>
+      <li class="chore-row is-done <%= Number(occ.is_bonus) === 1 ? 'is-bonus' : '' %>">
+        <div class="chore-main">
+          <span class="chore-icon" aria-hidden="true"><%= occ.icon %></span>
+          <div class="chore-body">
+            <div class="chore-title">
+              <%= occ.title %>
+              <% if (Number(occ.is_bonus) === 1) { %>
+                <span class="badge badge-boosted">✨ Bonus</span>
+              <% } %>
+            </div>
+            <div class="chore-meta">
+              Completed <%= occ.doneHuman %>
+              <% if (occ.score && occ.score.rated) { %>
+                <% if (occ.score.isBonus) { %>
+                  · <span class="badge badge-boosted"><%= occ.score.rating %>★ (+<%= fmtScore(occ.score.bonusBoost) %> bonus)</span>
+                <% } else if (occ.score.isLate) { %>
+                  · <span class="badge badge-warn"><%= occ.score.rating %>★ → <%= fmtScore(occ.score.effectiveScore) %>★ (late ×<%= it.lateMultiplier %>)</span>
+                <% } else { %>
+                  · <span class="badge badge-success"><%= occ.score.rating %>★</span>
+                <% } %>
+              <% } else { %>
+                · <span class="badge">Unrated</span>
+                <% if (occ.score && occ.score.isLate) { %>
+                  <span class="badge badge-warn">Late ×<%= it.lateMultiplier %></span>
+                <% } %>
+              <% } %>
+            </div>
+            <% if (occ.chore_description) { %>
+              <details class="chore-criteria">
+                <summary>Star criteria</summary>
+                <p class="chore-criteria-body"><%= occ.chore_description %></p>
+              </details>
+            <% } %>
+          </div>
+        </div>
+        <div class="qc-actions">
+          <form action="/admin/occurrences/<%= occ.id %>/rate" method="post" class="inline-form rating-form">
+            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+            <input type="hidden" name="return_to" value="<%= returnTo %>">
+            <%~ include('../components/rating-input.eta', {
+              id: `mc-rate-${occ.id}`,
+              name: 'rating',
+              value: occ.rating || 5,
+              label: `Rating for ${occ.title}`
+            }) %>
+            <button type="submit" class="btn btn-secondary btn-sm"><%= occ.rating ? 'Update' : '⭐ Rate' %></button>
+          </form>
+        </div>
+      </li>
     <% } %>
   </ul>
 </section>

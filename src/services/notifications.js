@@ -2,6 +2,7 @@ import { DateTime } from 'luxon';
 import { getJsonSetting } from '../db/index.js';
 import { isNotificationHeld } from '../domain/holidays.js';
 import { parseImpacts } from '../domain/locks.js';
+import { formatBonusRate } from '../domain/ratings.js';
 import { parseSchedule } from '../domain/schedule.js';
 import { logEvent } from './events.js';
 
@@ -59,6 +60,7 @@ export async function processDueNotifications(db, clock, pushService) {
        JOIN chores c ON c.id = o.chore_id
        WHERE o.status = 'open'
          AND o.trigger_run_id IS NULL
+         AND o.is_bonus = 0
          AND o.appears_at <= ?
          AND o.notified_appear_at IS NULL
        ORDER BY o.due_at ASC`
@@ -158,6 +160,7 @@ export async function processDueNotifications(db, clock, pushService) {
        FROM occurrences o
        JOIN chores c ON c.id = o.chore_id
        WHERE o.status = 'open'
+         AND o.is_bonus = 0
          AND c.reminder_minutes_before IS NOT NULL
          AND o.notified_reminder_at IS NULL
          AND o.appears_at <= ?
@@ -205,6 +208,7 @@ export async function processDueNotifications(db, clock, pushService) {
     .prepare(
       `SELECT * FROM occurrences
        WHERE status IN ('open', 'pending_approval')
+         AND is_bonus = 0
          AND appears_at <= ?
          AND due_at <= ?
          AND (notified_overdue_at IS NULL OR notified_overdue_parents_at IS NULL)`
@@ -428,6 +432,43 @@ export async function notifyWebhookFailing(pushService, errorMessage) {
     },
     { onlyNotifyOnCompletion: false }
   );
+}
+
+/**
+ * Notify eligible members when a parent opens a bonus chore offer,
+ * respecting quiet hours and school hours.
+ */
+export async function notifyBonusOfferOpened(
+  db,
+  clock,
+  pushService,
+  { chore, offerId, eligibleMembers, bonusPointsPerStar = 0.1 }
+) {
+  const { nowDt, quietHours, schoolHours, holidays, tz } = getSuppressionContext(db, clock);
+  const payload = {
+    title: `✨ Bonus chore available: ${chore.title}`,
+    body: `First to claim gets it! Earn +${formatBonusRate(bonusPointsPerStar)}★ per star towards your weekly score.`,
+    tag: `bonus-offer-${offerId}`,
+    data: { url: '/me' },
+    actions: [{ action: 'open', title: 'Open' }],
+  };
+
+  for (const member of eligibleMembers) {
+    if (
+      isNotificationHeld({
+        nowDt,
+        critical: false,
+        memberAttendsSchool: member.attends_school,
+        quietHours,
+        schoolHours,
+        holidays,
+        tz,
+      })
+    ) {
+      continue;
+    }
+    await pushService.sendPushToMember(member.id, payload);
+  }
 }
 
 /**

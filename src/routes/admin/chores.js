@@ -2,10 +2,17 @@ import { DateTime } from 'luxon';
 import { getSetting } from '../../db/index.js';
 import { parseAssignment } from '../../domain/assignment.js';
 import { VALID_OVERDUE_IMPACTS } from '../../domain/locks.js';
+import {
+  formatBonusRate,
+  isValidBonusPointsPerStar,
+  parseBonusPointsPerStar,
+  resolveBonusPointsPerStar,
+} from '../../domain/ratings.js';
 import { parseSchedule, previewChoreNextWeeks } from '../../domain/schedule.js';
 import { getWeekKey } from '../../domain/weeks.js';
 import { logEvent } from '../../services/events.js';
 import { deactivateChoreFutureOccurrences } from '../../services/occurrences.js';
+import { getBonusPointsPerStar } from '../../services/ratings.js';
 import { requireParent } from '../helpers.js';
 
 function parseChoreFormBody(body) {
@@ -25,6 +32,8 @@ function parseChoreFormBody(body) {
   let assignment;
   if (assignmentType === 'member') {
     assignment = { type: 'member', member_id: memberId };
+  } else if (assignmentType === 'any_child') {
+    assignment = { type: 'any_child' };
   } else if (assignmentType === 'rotate_weekly') {
     assignment = {
       type: 'rotate_weekly',
@@ -61,25 +70,40 @@ function parseChoreFormBody(body) {
         time: String(body.weekly_due_time || '19:00'),
       },
     };
+  } else if (scheduleType === 'bonus') {
+    schedule = { type: 'bonus' };
   } else {
     schedule = { type: 'trigger' };
   }
   parseSchedule(schedule);
+
+  const isBonus = schedule.type === 'bonus' ? 1 : 0;
+
+  let bonusPointsPerStar = null;
+  if (isBonus) {
+    const rawRate = body.bonus_points_per_star;
+    if (rawRate !== undefined && rawRate !== null && String(rawRate).trim() !== '') {
+      if (!isValidBonusPointsPerStar(rawRate)) {
+        throw new Error('Bonus score per star must be between 0 and 5');
+      }
+      bonusPointsPerStar = parseBonusPointsPerStar(rawRate);
+    }
+  }
 
   const rawImpacts = Array.isArray(body.overdue_impacts)
     ? body.overdue_impacts
     : body.overdue_impacts
       ? [body.overdue_impacts]
       : [];
-  const overdueImpacts = rawImpacts.filter((i) => VALID_OVERDUE_IMPACTS.includes(i));
-  const overdueHaAction = String(body.overdue_ha_action || '').trim() || null;
+  const overdueImpacts = isBonus ? [] : rawImpacts.filter((i) => VALID_OVERDUE_IMPACTS.includes(i));
+  const overdueHaAction = isBonus ? null : String(body.overdue_ha_action || '').trim() || null;
   const requiresApproval = body.requires_approval ? 1 : 0;
   const reminderMinutesBefore =
-    body.reminder_minutes_before !== undefined && body.reminder_minutes_before !== ''
+    !isBonus && body.reminder_minutes_before !== undefined && body.reminder_minutes_before !== ''
       ? Number(body.reminder_minutes_before)
       : null;
-  const pauseOnHoliday = body.pause_on_holiday ? 1 : 0;
-  const pauseOnSchoolHoliday = body.pause_on_school_holiday ? 1 : 0;
+  const pauseOnHoliday = isBonus ? 0 : body.pause_on_holiday ? 1 : 0;
+  const pauseOnSchoolHoliday = isBonus ? 0 : body.pause_on_school_holiday ? 1 : 0;
   const sortOrder = Number(body.sort_order || 0);
 
   return {
@@ -94,6 +118,8 @@ function parseChoreFormBody(body) {
     reminderMinutesBefore,
     pauseOnHoliday,
     pauseOnSchoolHoliday,
+    isBonus,
+    bonusPointsPerStar,
     sortOrder,
   };
 }
@@ -105,18 +131,28 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
       .all();
     const members = db.prepare('SELECT id, display_name FROM members').all();
     const memberMap = new Map(members.map((m) => [m.id, m.display_name]));
+    const globalBonusPointsPerStar = getBonusPointsPerStar(db);
 
     const enriched = chores.map((c) => {
       const assignment = JSON.parse(c.assignment_json);
       const schedule = JSON.parse(c.schedule_json);
       const impacts = JSON.parse(c.overdue_impacts_json);
-      return { ...c, assignment, schedule, impacts, memberMap };
+      const effectiveBonusRate = resolveBonusPointsPerStar(c, globalBonusPointsPerStar);
+      return {
+        ...c,
+        assignment,
+        schedule,
+        impacts,
+        memberMap,
+        bonusRateText: formatBonusRate(effectiveBonusRate),
+      };
     });
 
     return reply.view('admin/chores.eta', {
       title: 'Manage Chores',
       chores: enriched,
       memberMap,
+      globalBonusPointsPerStar,
     });
   });
 
@@ -127,6 +163,7 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
       chore: null,
       members,
       preview: [],
+      globalBonusPointsPerStar: getBonusPointsPerStar(db),
       errorMsg: null,
     });
   });
@@ -136,6 +173,7 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
     { preHandler: requireParent, preValidation: app.csrfProtection },
     async (request, reply) => {
       const members = db.prepare('SELECT * FROM members ORDER BY role ASC, sort_order ASC').all();
+      const globalBonusPointsPerStar = getBonusPointsPerStar(db);
       try {
         const data = parseChoreFormBody(request.body || {});
         if (!data.title) throw new Error('Title is required');
@@ -146,8 +184,8 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
                title, description, icon, assignment_json, schedule_json,
                overdue_impacts_json, overdue_ha_action, requires_approval,
                reminder_minutes_before, pause_on_holiday, pause_on_school_holiday,
-               active, sort_order, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+               is_bonus, bonus_points_per_star, active, sort_order, created_at, updated_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
           )
           .run(
             data.title,
@@ -161,6 +199,8 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
             data.reminderMinutesBefore,
             data.pauseOnHoliday,
             data.pauseOnSchoolHoliday,
+            data.isBonus,
+            data.bonusPointsPerStar,
             data.sortOrder,
             nowIso,
             nowIso
@@ -169,7 +209,12 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
         logEvent(db, clock, {
           actor: request.member.username,
           type: 'chore_created',
-          data: { choreId: Number(info.lastInsertRowid), title: data.title },
+          data: {
+            choreId: Number(info.lastInsertRowid),
+            title: data.title,
+            isBonus: data.isBonus,
+            bonusPointsPerStar: data.bonusPointsPerStar,
+          },
         });
         if (scheduler) await scheduler.tick();
         return reply.redirect('/admin/chores');
@@ -179,6 +224,7 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
           chore: null,
           members,
           preview: [],
+          globalBonusPointsPerStar,
           errorMsg: err.message,
         });
       }
@@ -214,6 +260,7 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
       },
       members,
       preview,
+      globalBonusPointsPerStar: getBonusPointsPerStar(db),
       errorMsg: null,
     });
   });
@@ -230,6 +277,7 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
           .view('error.eta', { title: 'Not Found', message: 'Chore not found', statusCode: 404 });
       }
       const members = db.prepare('SELECT * FROM members ORDER BY role ASC, sort_order ASC').all();
+      const globalBonusPointsPerStar = getBonusPointsPerStar(db);
       try {
         const data = parseChoreFormBody(request.body || {});
         if (!data.title) throw new Error('Title is required');
@@ -238,7 +286,7 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
              title = ?, description = ?, icon = ?, assignment_json = ?, schedule_json = ?,
              overdue_impacts_json = ?, overdue_ha_action = ?, requires_approval = ?,
              reminder_minutes_before = ?, pause_on_holiday = ?, pause_on_school_holiday = ?,
-             sort_order = ?, updated_at = ?
+             is_bonus = ?, bonus_points_per_star = ?, sort_order = ?, updated_at = ?
            WHERE id = ?`
         ).run(
           data.title,
@@ -252,6 +300,8 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
           data.reminderMinutesBefore,
           data.pauseOnHoliday,
           data.pauseOnSchoolHoliday,
+          data.isBonus,
+          data.bonusPointsPerStar,
           data.sortOrder,
           clock.nowIso(),
           id
@@ -259,7 +309,12 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
         logEvent(db, clock, {
           actor: request.member.username,
           type: 'chore_updated',
-          data: { choreId: id, title: data.title },
+          data: {
+            choreId: id,
+            title: data.title,
+            isBonus: data.isBonus,
+            bonusPointsPerStar: data.bonusPointsPerStar,
+          },
         });
         if (scheduler) await scheduler.tick();
         return reply.redirect('/admin/chores');
@@ -274,6 +329,7 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
           },
           members,
           preview: [],
+          globalBonusPointsPerStar,
           errorMsg: err.message,
         });
       }

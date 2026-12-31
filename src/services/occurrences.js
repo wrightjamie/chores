@@ -78,7 +78,13 @@ export function generateOccurrencesForCurrentWeek(db, clock) {
       } catch {
         continue;
       }
-      if (schedule.type === 'trigger') continue;
+      if (
+        schedule.type === 'trigger' ||
+        schedule.type === 'bonus' ||
+        Number(chore.is_bonus) === 1
+      ) {
+        continue;
+      }
 
       const windows = generateScheduleWindowsForWeek(
         schedule,
@@ -146,7 +152,7 @@ export function applyHolidaysToOpenOccurrences(db, clock) {
       `SELECT o.id, o.appears_at, c.pause_on_holiday, c.pause_on_school_holiday, c.schedule_json
        FROM occurrences o
        JOIN chores c ON c.id = o.chore_id
-       WHERE o.status = 'open' AND o.trigger_run_id IS NULL`
+       WHERE o.status = 'open' AND o.trigger_run_id IS NULL AND o.is_bonus = 0`
     )
     .all();
 
@@ -340,6 +346,11 @@ export async function completeOccurrence(
          SET status = 'done', done_at = ?, done_via = ?
          WHERE id = ?`
       ).run(patch.done_at, patch.done_via, occ.id);
+      if (occ.bonus_offer_id) {
+        db.prepare(
+          "UPDATE bonus_offers SET status = 'completed' WHERE id = ? AND status = 'claimed'"
+        ).run(occ.bonus_offer_id);
+      }
       advanceAlternateIfNeeded(db, occ.chore_id);
       logEvent(db, clock, {
         actor: actorMember.username,
@@ -419,6 +430,12 @@ export async function undoOccurrence(db, clock, { occurrenceId, actorMember, loc
       "UPDATE occurrences SET status = 'open', done_at = NULL, done_via = NULL WHERE id = ?"
     ).run(occ.id);
 
+    if (occ.bonus_offer_id) {
+      db.prepare(
+        "UPDATE bonus_offers SET status = 'claimed' WHERE id = ? AND status = 'completed'"
+      ).run(occ.bonus_offer_id);
+    }
+
     if (isAlternate && chore) {
       const prevIdx = prevRotationIndex(chore.rotation_index, memberCount);
       db.prepare('UPDATE chores SET rotation_index = ? WHERE id = ?').run(prevIdx, chore.id);
@@ -441,12 +458,12 @@ export async function undoOccurrence(db, clock, { occurrenceId, actorMember, loc
 }
 
 /**
- * Parent approves a pending_approval (or open) occurrence.
+ * Parent approves a pending_approval (or open) occurrence, optionally awarding a 1-5 star rating.
  */
 export async function approveOccurrence(
   db,
   clock,
-  { occurrenceId, parentMember, pushService = null, lockSyncFn = null }
+  { occurrenceId, parentMember, rating = null, pushService = null, lockSyncFn = null }
 ) {
   if (parentMember.role !== 'parent') {
     return { ok: false, statusCode: 403, error: 'Parent role required' };
@@ -459,19 +476,48 @@ export async function approveOccurrence(
     return { ok: false, statusCode: 409, error: 'Occurrence cannot be approved in current state' };
   }
 
-  const patch = approveByParent(occ, parentMember.id, clock.nowIso());
+  let patch;
+  try {
+    patch = approveByParent(occ, parentMember.id, clock.nowIso(), rating);
+  } catch (err) {
+    return { ok: false, statusCode: 400, error: err.message };
+  }
   const tx = db.transaction(() => {
-    db.prepare(
-      `UPDATE occurrences
-       SET status = 'done', done_at = ?, done_via = ?, approved_by = ?, approved_at = ?
-       WHERE id = ?`
-    ).run(patch.done_at, patch.done_via, patch.approved_by, patch.approved_at, occ.id);
+    if (patch.rating !== undefined) {
+      db.prepare(
+        `UPDATE occurrences
+         SET status = 'done', done_at = ?, done_via = ?, approved_by = ?, approved_at = ?,
+             rating = ?, rated_by = ?, rated_at = ?
+         WHERE id = ?`
+      ).run(
+        patch.done_at,
+        patch.done_via,
+        patch.approved_by,
+        patch.approved_at,
+        patch.rating,
+        patch.rated_by,
+        patch.rated_at,
+        occ.id
+      );
+    } else {
+      db.prepare(
+        `UPDATE occurrences
+         SET status = 'done', done_at = ?, done_via = ?, approved_by = ?, approved_at = ?
+         WHERE id = ?`
+      ).run(patch.done_at, patch.done_via, patch.approved_by, patch.approved_at, occ.id);
+    }
+    if (occ.bonus_offer_id) {
+      db.prepare(
+        "UPDATE bonus_offers SET status = 'completed' WHERE id = ? AND status = 'claimed'"
+      ).run(occ.bonus_offer_id);
+    }
     advanceAlternateIfNeeded(db, occ.chore_id);
     logEvent(db, clock, {
       actor: parentMember.username,
       type: 'occurrence_approved',
       memberId: occ.member_id,
       occurrenceId: occ.id,
+      data: patch.rating !== undefined ? { rating: patch.rating } : {},
     });
   });
   tx();

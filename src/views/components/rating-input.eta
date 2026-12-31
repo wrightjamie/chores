@@ -1,0 +1,20 @@
+<% const id = it.id || 'rating-input'; %>
+<% const name = it.name || 'rating'; %>
+<% const val = Math.min(5, Math.max(1, Number(it.value) || 5)); %>
+<% const label = it.label || 'Stars'; %>
+<span class="rating-input-wrap">
+  <label for="<%= id %>" class="visually-hidden"><%= label %></label>
+  <input
+    type="range"
+    id="<%= id %>"
+    name="<%= name %>"
+    class="rating"
+    min="1"
+    max="5"
+    step="1"
+    value="<%= val %>"
+    aria-valuetext="<%= val %> out of 5 stars"
+    data-rating-input
+  >
+  <output for="<%= id %>" class="rating-output" aria-hidden="true" data-rating-output><%= val %>★</output>
+</span>

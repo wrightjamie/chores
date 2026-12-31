@@ -7,7 +7,7 @@
   .ds-ring-wrap { --value: <%= pctDone %>; }
 </style>
 
-<section class="me-hero card" data-me-page data-outstanding="<%= remaining %>">
+<section class="me-hero card" data-me-page data-outstanding="<%= remaining %>" data-bonus-count="<%= s.availableBonusOffers.length %>">
   <div class="me-hero-top">
     <div class="me-identity">
       <span class="me-avatar" aria-hidden="true"><%= it.member.avatar_emoji %></span>
@@ -30,6 +30,11 @@
       hasOverdue: s.overdue.length > 0
     }) %>
   </div>
+
+  <%~ include('./components/weekly-score.eta', {
+    weeklyScore: s.weeklyScore,
+    labelId: 'me-weekly-score-label'
+  }) %>
 
   <% if (it.vapidPublicKey) { %>
     <div
@@ -63,6 +68,10 @@
     <div class="alert alert-success" role="status">✅ <%= it.pushMsg %></div>
   <% } %>
 
+  <% if (it.errorMsg) { %>
+    <div class="alert alert-danger" role="alert">❌ <%= it.errorMsg %></div>
+  <% } %>
+
   <% if (it.pendingTestPush) { %>
     <div class="alert alert-info" role="region" aria-label="Test notification confirmation">
       <span>🔔 Test notification sent <%= it.pendingTestPush.sentAtHuman %> — did you receive it?</span>
@@ -91,8 +100,45 @@
     </div>
   <% } else if (it.flashMsg === 'sent_for_check') { %>
     <div class="alert alert-info">👀 Sent for parent check!</div>
+  <% } else if (it.flashMsg === 'bonus_claimed') { %>
+    <div class="alert alert-success">✨ Bonus chore claimed! Tap Done when you finish it.</div>
   <% } %>
 </section>
+
+<% if (s.availableBonusOffers.length > 0 || s.claimedBonus.length > 0) { %>
+<section class="chore-section bonus-section" aria-labelledby="bonus-heading">
+  <h2 id="bonus-heading">✨ Bonus Chores</h2>
+  <ul class="chore-list">
+    <% for (const offer of s.availableBonusOffers) { %>
+      <li class="chore-row is-bonus">
+        <div class="chore-main">
+          <span class="chore-icon" aria-hidden="true"><%= offer.icon %></span>
+          <div class="chore-body">
+            <div class="chore-title">
+              <%= offer.title %>
+              <span class="badge badge-boosted">+<%= offer.bonusRateText %>★ per star</span>
+            </div>
+            <div class="chore-meta">Available now — first to claim gets it</div>
+            <% if (offer.description) { %>
+              <details class="chore-criteria">
+                <summary>Star criteria</summary>
+                <p class="chore-criteria-body"><%= offer.description %></p>
+              </details>
+            <% } %>
+          </div>
+        </div>
+        <form action="/me/bonus-offers/<%= offer.id %>/claim" method="post">
+          <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+          <button type="submit" class="btn btn-primary btn-tick">Claim</button>
+        </form>
+      </li>
+    <% } %>
+    <% for (const occ of s.claimedBonus) { %>
+      <%~ include('./components/chore-row.eta', { occ, variant: 'default', csrfToken: it.csrfToken }) %>
+    <% } %>
+  </ul>
+</section>
+<% } %>
 
 <% if (s.overdue.length > 0) { %>
 <section class="chore-section" data-overdue-section aria-labelledby="overdue-heading">

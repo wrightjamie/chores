@@ -29,11 +29,16 @@ export const triggerScheduleSchema = z.object({
   type: z.literal('trigger'),
 });
 
+export const bonusScheduleSchema = z.object({
+  type: z.literal('bonus'),
+});
+
 export const scheduleSchema = z
   .discriminatedUnion('type', [
     dailyScheduleSchema,
     everyNWeeksScheduleSchema,
     triggerScheduleSchema,
+    bonusScheduleSchema,
   ])
   .superRefine((s, ctx) => {
     if (s.type === 'daily' && s.appears > s.due) {
@@ -108,7 +113,7 @@ export function generateScheduleWindowsForWeek(
   tz = DEFAULT_TZ
 ) {
   const parsed = parseSchedule(schedule);
-  if (parsed.type === 'trigger') {
+  if (parsed.type === 'trigger' || parsed.type === 'bonus') {
     return [];
   }
 
@@ -185,7 +190,7 @@ export function previewChoreNextWeeks(
   tz = DEFAULT_TZ
 ) {
   const parsed = parseSchedule(schedule);
-  if (parsed.type === 'trigger') return [];
+  if (parsed.type === 'trigger' || parsed.type === 'bonus') return [];
 
   const startMonday = DateTime.fromISO(startMondayStr, { zone: tz }).startOf('day');
   const results = [];

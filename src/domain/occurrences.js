@@ -1,3 +1,5 @@
+import { isValidRating } from './ratings.js';
+
 export const UNDO_WINDOW_MINUTES = 10;
 
 /**
@@ -33,9 +35,9 @@ export function markDoneByMember(occ, nowIso, via = 'app') {
 
 /**
  * Determine whether a member can undo a standard chore completion.
- * Allowed within 10 minutes; if alternate, blocked if next occurrence already generated.
+ * Allowed within 10 minutes; blocked if already rated or if alternate next occurrence already generated.
  *
- * @param {{ status: string, requires_approval: number | boolean, done_at: string | null }} occ
+ * @param {{ status: string, requires_approval: number | boolean, done_at: string | null, rating?: number | null }} occ
  * @param {number} nowMillis
  * @param {{ isAlternate?: boolean, hasNextAlternateOccurrence?: boolean }} [options]
  */
@@ -46,6 +48,7 @@ export function canUndoByMember(
 ) {
   if (occ.status !== 'done') return { allowed: false, reason: 'not_done' };
   if (Number(occ.requires_approval) === 1) return { allowed: false, reason: 'requires_approval' };
+  if (occ.rating != null) return { allowed: false, reason: 'already_rated' };
   if (!occ.done_at) return { allowed: false, reason: 'no_done_at' };
 
   const doneMs = Date.parse(occ.done_at);
@@ -62,20 +65,52 @@ export function canUndoByMember(
 
 /**
  * Pure state transition when a parent approves a pending_approval (or open) occurrence.
+ * Optionally accepts a 1-5 star rating.
  * @param {{ status: string }} occ
  * @param {number} parentId
  * @param {string} nowIso
+ * @param {number | null} [rating]
  */
-export function approveByParent(occ, parentId, nowIso) {
+export function approveByParent(occ, parentId, nowIso, rating = null) {
   if (occ.status !== 'pending_approval' && occ.status !== 'open') {
     throw new Error(`Cannot approve occurrence from status "${occ.status}"`);
   }
-  return {
+  const patch = {
     status: 'done',
     done_at: nowIso,
     done_via: 'parent_approve',
     approved_by: parentId,
     approved_at: nowIso,
+  };
+  if (rating !== null && rating !== undefined && rating !== '') {
+    if (!isValidRating(rating)) {
+      throw new Error('Rating must be an integer between 1 and 5');
+    }
+    patch.rating = Number(rating);
+    patch.rated_by = parentId;
+    patch.rated_at = nowIso;
+  }
+  return patch;
+}
+
+/**
+ * Pure state transition when a parent rates (or re-rates) a completed occurrence.
+ * @param {{ status: string }} occ
+ * @param {number} parentId
+ * @param {number} rating
+ * @param {string} nowIso
+ */
+export function rateOccurrenceByParent(occ, parentId, rating, nowIso) {
+  if (occ.status !== 'done') {
+    throw new Error(`Cannot rate occurrence in status "${occ.status}"`);
+  }
+  if (!isValidRating(rating)) {
+    throw new Error('Rating must be an integer between 1 and 5');
+  }
+  return {
+    rating: Number(rating),
+    rated_by: parentId,
+    rated_at: nowIso,
   };
 }
 

@@ -1,5 +1,12 @@
+import { computeOccurrenceScore, formatScore } from '../domain/ratings.js';
+import { claimBonusOffer, unclaimBonusOffer } from '../services/bonus.js';
 import { recordTestPushResponse, sendTestPush } from '../services/notifications.js';
 import { completeOccurrence, undoOccurrence } from '../services/occurrences.js';
+import {
+  getBonusPointsPerStar,
+  getLateMultiplier,
+  getMemberWeeklyScore,
+} from '../services/ratings.js';
 import { buildMemberSummary, formatDueHuman, requireAuth } from './helpers.js';
 
 export function registerMeRoutes(app, { db, clock, pushService, lockSyncFn }) {
@@ -53,6 +60,7 @@ export function registerMeRoutes(app, { db, clock, pushService, lockSyncFn }) {
       pushErr: request.query?.push_err ? String(request.query.push_err) : null,
       undoId: request.query?.undo ? Number(request.query.undo) : null,
       flashMsg: request.query?.msg ? String(request.query.msg) : null,
+      errorMsg: request.query?.err ? String(request.query.err) : null,
     });
   });
 
@@ -106,8 +114,52 @@ export function registerMeRoutes(app, { db, clock, pushService, lockSyncFn }) {
       locked: summary.lockInfo.locked,
       overdue: summary.lockInfo.overdue,
       pendingApproval: summary.waitingCheck.length,
+      availableBonusCount: summary.availableBonusOffers.length,
+      weeklyScore: {
+        finalScore: summary.weeklyScore.finalScore,
+        finalScoreText: formatScore(summary.weeklyScore.finalScore),
+        baseAverage: summary.weeklyScore.baseAverage,
+        bonusBoost: summary.weeklyScore.bonusBoost,
+        overdueZeroCount: summary.weeklyScore.overdueZeroCount,
+        unratedCount: summary.weeklyScore.unratedCount,
+        meterValue: summary.weeklyScore.meterValue,
+      },
     });
   });
+
+  // POST /me/bonus-offers/:id/claim — atomic first-come-first-served bonus claim
+  app.post(
+    '/me/bonus-offers/:id/claim',
+    { preHandler: requireAuth, preValidation: app.csrfProtection },
+    async (request, reply) => {
+      const offerId = Number(request.params.id);
+      const res = claimBonusOffer(db, clock, { offerId, member: request.member });
+      if (!res.ok) {
+        if (request.headers.accept?.includes('application/json')) {
+          return reply.code(res.statusCode).send({ error: res.error });
+        }
+        return reply.redirect(`/me?err=${encodeURIComponent(res.error)}`);
+      }
+      return reply.redirect('/me?msg=bonus_claimed');
+    }
+  );
+
+  // POST /me/bonus-offers/:id/unclaim — release a claimed bonus chore while still open
+  app.post(
+    '/me/bonus-offers/:id/unclaim',
+    { preHandler: requireAuth, preValidation: app.csrfProtection },
+    async (request, reply) => {
+      const offerId = Number(request.params.id);
+      const res = unclaimBonusOffer(db, clock, { offerId, actorMember: request.member });
+      if (!res.ok) {
+        if (request.headers.accept?.includes('application/json')) {
+          return reply.code(res.statusCode).send({ error: res.error });
+        }
+        return reply.redirect(`/me?err=${encodeURIComponent(res.error)}`);
+      }
+      return reply.redirect('/me');
+    }
+  );
 
   // POST /me/occurrences/:id/done (works without JS via form POST)
   app.post(
@@ -163,11 +215,16 @@ export function registerMeRoutes(app, { db, clock, pushService, lockSyncFn }) {
   // GET /me/history — last 14 days
   app.get('/me/history', { preHandler: requireAuth }, async (request, reply) => {
     const cutoffIso = clock.now().minus({ days: 14 }).toUTC().toISO();
+    const lateMultiplier = getLateMultiplier(db);
+    const bonusPointsPerStar = getBonusPointsPerStar(db);
+    const weeklyScore = getMemberWeeklyScore(db, clock, request.member.id);
     const rows = db
       .prepare(
-        `SELECT * FROM occurrences
-         WHERE member_id = ? AND appears_at >= ?
-         ORDER BY appears_at DESC, id DESC
+        `SELECT o.*, c.bonus_points_per_star AS chore_bonus_points_per_star
+         FROM occurrences o
+         LEFT JOIN chores c ON c.id = o.chore_id
+         WHERE o.member_id = ? AND o.appears_at >= ?
+         ORDER BY o.appears_at DESC, o.id DESC
          LIMIT 200`
       )
       .all(request.member.id, cutoffIso)
@@ -175,11 +232,15 @@ export function registerMeRoutes(app, { db, clock, pushService, lockSyncFn }) {
         ...o,
         dueHuman: formatDueHuman(o.due_at, clock.tz),
         doneHuman: o.done_at ? formatDueHuman(o.done_at, clock.tz) : null,
+        score: computeOccurrenceScore(o, lateMultiplier, bonusPointsPerStar),
+        lateMultiplier,
       }));
 
     return reply.view('me-history.eta', {
       title: 'My History (14 days)',
       rows,
+      weeklyScore,
+      lateMultiplier,
     });
   });
 }

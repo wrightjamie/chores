@@ -46,6 +46,22 @@
     </div>
   </fieldset>
 
+  <fieldset>
+    <legend>Ratings &amp; Weekly Score</legend>
+    <div class="form-row">
+      <div class="field">
+        <label for="late_multiplier">Late completion multiplier (0–1)</label>
+        <input type="number" id="late_multiplier" name="late_multiplier" min="0" max="1" step="0.05" value="<%= it.lateMultiplier %>">
+        <span class="muted small">Applied to regular chores completed after their due time (e.g. 0.5 means 4★ late counts as 2.0★). Overdue open chores count as 0★ until done.</span>
+      </div>
+      <div class="field">
+        <label for="bonus_points_per_star">Default bonus score per star (0–5)</label>
+        <input type="number" id="bonus_points_per_star" name="bonus_points_per_star" min="0" max="5" step="0.05" value="<%= it.bonusPointsPerStar %>">
+        <span class="muted small">Global bonus added per star on optional (bonus) chores unless overridden on the chore itself (e.g. 0.1 means 5★ adds +0.5★).</span>
+      </div>
+    </div>
+  </fieldset>
+
   <button type="submit" class="btn btn-primary">Save Settings</button>
 </form>
 

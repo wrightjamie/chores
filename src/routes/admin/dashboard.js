@@ -5,7 +5,19 @@ import {
   computeReturnDateFromEndDate,
 } from '../../domain/holidays.js';
 import { computeMemberLockState } from '../../domain/locks.js';
+import {
+  formatBonusRate,
+  formatScore,
+  isOccurrenceCompletedLate,
+  resolveBonusPointsPerStar,
+} from '../../domain/ratings.js';
 import { isValidIsoDate } from '../../domain/validation.js';
+import {
+  cancelBonusOffer,
+  getActiveBonusOffersForAdmin,
+  openBonusOffer,
+  unclaimBonusOffer,
+} from '../../services/bonus.js';
 import { logEvent } from '../../services/events.js';
 import { loadLockStateInputs } from '../../services/homeassistant.js';
 import {
@@ -19,6 +31,13 @@ import {
   rejectOccurrence,
   swapWeeklyRota,
 } from '../../services/occurrences.js';
+import {
+  getBonusPointsPerStar,
+  getLateMultiplier,
+  getMembersWeeklyScores,
+  getUnratedCompletedOccurrences,
+  rateOccurrence,
+} from '../../services/ratings.js';
 import {
   formatDateHuman,
   formatDueHuman,
@@ -51,12 +70,13 @@ function buildAdminDashboardData(db, clock) {
   const members = db
     .prepare('SELECT * FROM members ORDER BY role ASC, sort_order ASC, id ASC')
     .all();
-  const { occurrencesByMember, overridesByMember } = loadLockStateInputs(
-    db,
-    members.map((m) => m.id)
-  );
+  const memberIds = members.map((m) => m.id);
+  const { occurrencesByMember, overridesByMember } = loadLockStateInputs(db, memberIds);
   const lockRows = db.prepare('SELECT * FROM lock_state').all();
   const lockStateMap = new Map(lockRows.map((r) => [r.member_id, r]));
+  const lateMultiplier = getLateMultiplier(db);
+  const bonusPointsPerStar = getBonusPointsPerStar(db);
+  const weeklyScoresByMember = getMembersWeeklyScores(db, clock, memberIds);
 
   const memberCards = members.map((m) => {
     const occs = occurrencesByMember.get(m.id) || [];
@@ -64,9 +84,19 @@ function buildAdminDashboardData(db, clock) {
     const computed = computeMemberLockState({ member: m, occurrences: occs, override, nowIso });
     const ls = lockStateMap.get(m.id);
     const isLockedOut = Boolean(m.locked_until && m.locked_until > nowIso);
+    const weeklyScore = weeklyScoresByMember.get(m.id) || {
+      finalScore: null,
+      baseAverage: null,
+      bonusBoost: 0,
+      overdueZeroCount: 0,
+      unratedCount: 0,
+      meterValue: 0,
+    };
     return {
       ...m,
       computed,
+      weeklyScore,
+      weeklyScoreText: formatScore(weeklyScore.finalScore),
       lastSentAt: ls?.last_sent_at ? formatDueHuman(ls.last_sent_at, clock.tz, nowDt) : null,
       lastResult: ls?.last_result || null,
       override:
@@ -78,18 +108,39 @@ function buildAdminDashboardData(db, clock) {
 
   const qcQueue = db
     .prepare(
-      `SELECT o.*, m.display_name AS member_name, m.avatar_emoji AS member_emoji
+      `SELECT o.*, m.display_name AS member_name, m.avatar_emoji AS member_emoji,
+              c.description AS chore_description,
+              c.bonus_points_per_star AS chore_bonus_points_per_star
        FROM occurrences o
        JOIN members m ON m.id = o.member_id
+       LEFT JOIN chores c ON c.id = o.chore_id
        WHERE o.status = 'pending_approval'
        ORDER BY o.submitted_at ASC, o.id ASC`
     )
     .all()
     .map((o) => ({
       ...o,
+      isLate: isOccurrenceCompletedLate(o),
+      bonusRateText:
+        Number(o.is_bonus) === 1
+          ? formatBonusRate(resolveBonusPointsPerStar(o, bonusPointsPerStar))
+          : null,
       submittedHuman: formatDueHuman(o.submitted_at, clock.tz, nowDt),
       dueHuman: formatDueHuman(o.due_at, clock.tz, nowDt),
     }));
+
+  const unratedQueue = getUnratedCompletedOccurrences(db, clock);
+
+  const bonusChores = db
+    .prepare(
+      'SELECT * FROM chores WHERE active = 1 AND is_bonus = 1 ORDER BY sort_order ASC, id ASC'
+    )
+    .all()
+    .map((c) => ({
+      ...c,
+      bonusRateText: formatBonusRate(resolveBonusPointsPerStar(c, bonusPointsPerStar)),
+    }));
+  const activeBonusOffers = getActiveBonusOffersForAdmin(db, clock);
 
   const triggers = db
     .prepare('SELECT * FROM triggers WHERE active = 1 ORDER BY sort_order ASC, id ASC')
@@ -125,6 +176,10 @@ function buildAdminDashboardData(db, clock) {
   return {
     memberCards,
     qcQueue,
+    unratedQueue,
+    bonusChores,
+    activeBonusOffers,
+    lateMultiplier,
     triggers,
     activeRuns,
     todayStr,
@@ -156,6 +211,10 @@ export function registerAdminDashboardRoutes(
     const data = buildAdminDashboardData(db, clock);
     return reply.send({
       qcCount: data.qcQueue.length,
+      unratedCount: data.unratedQueue.length,
+      activeBonusOffersSig: data.activeBonusOffers
+        .map((o) => `${o.id}:${o.status}:${o.claimed_by || ''}`)
+        .join(','),
       activeRuns: data.activeRuns.map((r) => ({
         id: r.id,
         slug: r.slug,
@@ -168,6 +227,8 @@ export function registerAdminDashboardRoutes(
         outstanding: m.computed.outstanding,
         overdue: m.computed.overdue,
         pendingApproval: m.computed.pending_approval,
+        weeklyScore: m.weeklyScore.finalScore,
+        weeklyScoreText: m.weeklyScoreText,
         lastResult: m.lastResult,
       })),
     });
@@ -178,13 +239,42 @@ export function registerAdminDashboardRoutes(
     '/admin/occurrences/:id/approve',
     { preHandler: requireParent, preValidation: app.csrfProtection },
     async (request, reply) => {
-      await approveOccurrence(db, clock, {
+      const rawRating = request.body?.rating;
+      const rating =
+        rawRating !== undefined && rawRating !== null && String(rawRating).trim() !== ''
+          ? Number(rawRating)
+          : null;
+      const res = await approveOccurrence(db, clock, {
         occurrenceId: Number(request.params.id),
         parentMember: request.member,
+        rating,
         pushService,
         lockSyncFn,
       });
+      if (!res.ok) {
+        return reply.redirect(
+          `${safeReturnTo(request.body?.return_to)}${safeReturnTo(request.body?.return_to).includes('?') ? '&' : '?'}err=${encodeURIComponent(res.error)}`
+        );
+      }
       return reply.redirect(safeReturnTo(request.body?.return_to));
+    }
+  );
+
+  app.post(
+    '/admin/occurrences/:id/rate',
+    { preHandler: requireParent, preValidation: app.csrfProtection },
+    async (request, reply) => {
+      const back = safeReturnTo(request.body?.return_to);
+      const res = rateOccurrence(db, clock, {
+        occurrenceId: Number(request.params.id),
+        parentMember: request.member,
+        rating: request.body?.rating,
+      });
+      if (!res.ok) {
+        const sep = back.includes('?') ? '&' : '?';
+        return reply.redirect(`${back}${sep}err=${encodeURIComponent(res.error)}`);
+      }
+      return reply.redirect(back);
     }
   );
 
@@ -243,6 +333,53 @@ export function registerAdminDashboardRoutes(
           parentMember: request.member,
           lockSyncFn,
         });
+      }
+      return reply.redirect('/admin');
+    }
+  );
+
+  // Bonus offers (parent-opened on-demand chores)
+  app.post(
+    '/admin/bonus/:choreId/open',
+    { preHandler: requireParent, preValidation: app.csrfProtection },
+    async (request, reply) => {
+      const res = await openBonusOffer(db, clock, {
+        choreId: Number(request.params.choreId),
+        openedBy: request.member.username,
+        pushService,
+      });
+      if (!res.ok) {
+        return reply.redirect(`/admin?err=${encodeURIComponent(res.error)}`);
+      }
+      return reply.redirect('/admin?msg=bonus_opened');
+    }
+  );
+
+  app.post(
+    '/admin/bonus-offers/:id/unclaim',
+    { preHandler: requireParent, preValidation: app.csrfProtection },
+    async (request, reply) => {
+      const res = unclaimBonusOffer(db, clock, {
+        offerId: Number(request.params.id),
+        actorMember: request.member,
+      });
+      if (!res.ok) {
+        return reply.redirect(`/admin?err=${encodeURIComponent(res.error)}`);
+      }
+      return reply.redirect('/admin');
+    }
+  );
+
+  app.post(
+    '/admin/bonus-offers/:id/cancel',
+    { preHandler: requireParent, preValidation: app.csrfProtection },
+    async (request, reply) => {
+      const res = cancelBonusOffer(db, clock, {
+        offerId: Number(request.params.id),
+        parentMember: request.member,
+      });
+      if (!res.ok) {
+        return reply.redirect(`/admin?err=${encodeURIComponent(res.error)}`);
       }
       return reply.redirect('/admin');
     }

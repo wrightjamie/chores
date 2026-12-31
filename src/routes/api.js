@@ -11,6 +11,7 @@ import {
   fireTrigger,
   undoOccurrence,
 } from '../services/occurrences.js';
+import { getMembersWeeklyScores, rateOccurrence } from '../services/ratings.js';
 import { createVerifyOriginHost, requireAuth, requireParent } from './helpers.js';
 
 const subscribeSchema = z.object({
@@ -24,6 +25,10 @@ const subscribeSchema = z.object({
 const testPushRespondSchema = z.object({
   response: z.enum(['yes', 'no']),
   via: z.enum(['notification', 'app']).optional(),
+});
+
+const rateBodySchema = z.object({
+  rating: z.coerce.number().int().min(1).max(5),
 });
 
 const fireBodySchema = z
@@ -148,9 +153,15 @@ export function registerApiRoutes(app, { db, clock, config, pushService, lockSyn
     { preHandler: [requireParent, verifyOrigin] },
     async (request, reply) => {
       const occurrenceId = Number(request.params.id);
+      const rawRating = request.body?.rating;
+      const rating =
+        rawRating !== undefined && rawRating !== null && String(rawRating).trim() !== ''
+          ? Number(rawRating)
+          : null;
       const res = await approveOccurrence(db, clock, {
         occurrenceId,
         parentMember: request.member,
+        rating,
         pushService,
         lockSyncFn,
       });
@@ -158,6 +169,27 @@ export function registerApiRoutes(app, { db, clock, config, pushService, lockSyn
         return reply.code(res.statusCode).send({ error: res.error });
       }
       return reply.send({ ok: true, occurrence: res.occurrence });
+    }
+  );
+
+  // POST /api/occurrences/:id/rate — parent-only JSON rating endpoint
+  app.post(
+    '/api/occurrences/:id/rate',
+    { preHandler: [requireParent, verifyOrigin] },
+    async (request, reply) => {
+      const parsed = rateBodySchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'Rating must be an integer between 1 and 5' });
+      }
+      const res = rateOccurrence(db, clock, {
+        occurrenceId: Number(request.params.id),
+        parentMember: request.member,
+        rating: parsed.data.rating,
+      });
+      if (!res.ok) {
+        return reply.code(res.statusCode).send({ error: res.error });
+      }
+      return reply.send({ ok: true, occurrence: res.occurrence, score: res.score });
     }
   );
 
@@ -175,15 +207,15 @@ export function registerApiRoutes(app, { db, clock, config, pushService, lockSyn
       .prepare('SELECT * FROM members WHERE ha_key IS NOT NULL ORDER BY sort_order ASC, id ASC')
       .all();
 
-    const { occurrencesByMember, overridesByMember } = loadLockStateInputs(
-      db,
-      members.map((m) => m.id)
-    );
+    const memberIds = members.map((m) => m.id);
+    const { occurrencesByMember, overridesByMember } = loadLockStateInputs(db, memberIds);
+    const weeklyScores = getMembersWeeklyScores(db, clock, memberIds);
 
     const result = members.map((m) => {
       const occs = occurrencesByMember.get(m.id) || [];
       const override = overridesByMember.get(m.id) || null;
       const state = computeMemberLockState({ member: m, occurrences: occs, override, nowIso });
+      const score = weeklyScores.get(m.id);
       return {
         ha_key: state.ha_key,
         locked: state.locked,
@@ -191,6 +223,7 @@ export function registerApiRoutes(app, { db, clock, config, pushService, lockSyn
         overdue: state.overdue,
         pending_approval: state.pending_approval,
         next_due_at: state.next_due_at,
+        weekly_score: score ? score.finalScore : null,
       };
     });
 

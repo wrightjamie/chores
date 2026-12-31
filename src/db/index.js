@@ -99,6 +99,8 @@ export function ensureDefaultSettings(db, { tz = 'Europe/London', now = null } =
     quiet_hours: JSON.stringify({ start: '21:00', end: '06:30' }),
     school_hours: JSON.stringify({ days: [1, 2, 3, 4, 5], start: '08:30', end: '15:30' }),
     ha_webhook_url: '',
+    late_multiplier: '0.5',
+    bonus_points_per_star: '0.1',
   };
 
   const upsert = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');

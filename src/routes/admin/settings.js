@@ -1,4 +1,10 @@
 import { getJsonSetting, getSetting, setSetting } from '../../db/index.js';
+import {
+  isValidBonusPointsPerStar,
+  isValidLateMultiplier,
+  parseBonusPointsPerStar,
+  parseLateMultiplier,
+} from '../../domain/ratings.js';
 import { isValidHHMM, isValidIsoDate } from '../../domain/validation.js';
 import { logEvent } from '../../services/events.js';
 import { sendTestPush } from '../../services/notifications.js';
@@ -14,6 +20,10 @@ export function registerAdminSettingsRoutes(app, { db, clock, pushService }) {
     });
     const rotaAnchorMonday = getSetting(db, 'rota_anchor_monday', '');
     const rotaOffset = getSetting(db, 'rota_offset', '0');
+    const lateMultiplier = parseLateMultiplier(getSetting(db, 'late_multiplier', '0.5'));
+    const bonusPointsPerStar = parseBonusPointsPerStar(
+      getSetting(db, 'bonus_points_per_star', '0.1')
+    );
 
     const rawMembers = db
       .prepare(
@@ -54,6 +64,8 @@ export function registerAdminSettingsRoutes(app, { db, clock, pushService }) {
       schoolHours,
       rotaAnchorMonday,
       rotaOffset,
+      lateMultiplier,
+      bonusPointsPerStar,
       saved: request.query?.saved === '1',
       errorMsg: request.query?.err ? String(request.query.err) : null,
       pushConfigured: Boolean(pushService?.isConfigured()),
@@ -102,6 +114,20 @@ export function registerAdminSettingsRoutes(app, { db, clock, pushService }) {
         return reply.redirect('/admin/settings?err=Rota+offset+must+be+a+whole+number');
       }
 
+      const hasLateMultiplier =
+        b.late_multiplier !== undefined && String(b.late_multiplier).trim() !== '';
+      if (hasLateMultiplier && !isValidLateMultiplier(b.late_multiplier)) {
+        return reply.redirect(
+          '/admin/settings?err=Late+completion+multiplier+must+be+between+0+and+1'
+        );
+      }
+
+      const hasBonusRate =
+        b.bonus_points_per_star !== undefined && String(b.bonus_points_per_star).trim() !== '';
+      if (hasBonusRate && !isValidBonusPointsPerStar(b.bonus_points_per_star)) {
+        return reply.redirect('/admin/settings?err=Bonus+score+per+star+must+be+between+0+and+5');
+      }
+
       const tx = db.transaction(() => {
         setSetting(db, 'quiet_hours', JSON.stringify({ start: quietStart, end: quietEnd }));
         setSetting(
@@ -114,6 +140,16 @@ export function registerAdminSettingsRoutes(app, { db, clock, pushService }) {
         }
         if (hasRotaOffset) {
           setSetting(db, 'rota_offset', String(rotaOffset));
+        }
+        if (hasLateMultiplier) {
+          setSetting(db, 'late_multiplier', String(parseLateMultiplier(b.late_multiplier)));
+        }
+        if (hasBonusRate) {
+          setSetting(
+            db,
+            'bonus_points_per_star',
+            String(parseBonusPointsPerStar(b.bonus_points_per_star))
+          );
         }
 
         logEvent(db, clock, {

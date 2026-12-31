@@ -4,6 +4,7 @@ import {
   markDoneByMember,
   canUndoByMember,
   approveByParent,
+  rateOccurrenceByParent,
   rejectByParent,
   excuseByParent,
 } from '../../src/domain/occurrences.js';
@@ -55,6 +56,21 @@ describe('locks and occurrences domain', () => {
       nowIso,
     });
     expect(parentState.locked).toBe(false);
+
+    // Bonus chore never locks or counts as overdue/outstanding even if past due
+    const bonusOverdue = {
+      ...overdueLocking,
+      id: 99,
+      is_bonus: 1,
+    };
+    const bonusState = computeMemberLockState({
+      member: child,
+      occurrences: [bonusOverdue],
+      nowIso,
+    });
+    expect(bonusState.locked).toBe(false);
+    expect(bonusState.overdue).toBe(0);
+    expect(bonusState.outstanding).toBe(0);
   });
 
   it('keeps pending_approval locked while overdue until parent approves', () => {
@@ -117,7 +133,7 @@ describe('locks and occurrences domain', () => {
     ).toBe(true);
   });
 
-  it('handles standard vs requires_approval transitions and 10-minute undo', () => {
+  it('handles standard vs requires_approval transitions, ratings, and 10-minute undo', () => {
     const std = markDoneByMember({ status: 'open', requires_approval: 0 }, nowIso, 'app');
     expect(std.status).toBe('done');
 
@@ -126,6 +142,12 @@ describe('locks and occurrences domain', () => {
       canUndoByMember({ status: 'done', requires_approval: 0, done_at: nowIso }, doneMs + 5 * 60000)
         .allowed
     ).toBe(true);
+    expect(
+      canUndoByMember(
+        { status: 'done', requires_approval: 0, done_at: nowIso, rating: 4 },
+        doneMs + 60000
+      )
+    ).toEqual({ allowed: false, reason: 'already_rated' });
     expect(
       canUndoByMember(
         { status: 'done', requires_approval: 0, done_at: nowIso },
@@ -145,6 +167,16 @@ describe('locks and occurrences domain', () => {
     const approved = approveByParent({ status: 'pending_approval' }, 1, nowIso);
     expect(approved.status).toBe('done');
     expect(approved.approved_by).toBe(1);
+    expect(approved.rating).toBeUndefined();
+
+    const approvedRated = approveByParent({ status: 'pending_approval' }, 1, nowIso, 4);
+    expect(approvedRated.rating).toBe(4);
+    expect(approvedRated.rated_by).toBe(1);
+    expect(() => approveByParent({ status: 'pending_approval' }, 1, nowIso, 9)).toThrow();
+
+    const rated = rateOccurrenceByParent({ status: 'done' }, 1, 5, nowIso);
+    expect(rated).toEqual({ rating: 5, rated_by: 1, rated_at: nowIso });
+    expect(() => rateOccurrenceByParent({ status: 'open' }, 1, 5, nowIso)).toThrow();
 
     const rejected = rejectByParent({ status: 'pending_approval' }, nowIso, 'Still messy');
     expect(rejected.status).toBe('open');

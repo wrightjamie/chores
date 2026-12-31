@@ -1,0 +1,11 @@
+<% const val = Math.min(5, Math.max(0, Number(it.value) || 0)); %>
+<% const labelText = it.labelText || `${val} out of 5 stars`; %>
+<% const labelId = it.labelId || null; %>
+<meter
+  class="rating <%= it.size === 'sm' ? 'rating-sm' : '' %>"
+  min="0"
+  max="5"
+  value="<%= val %>"
+  <% if (labelId) { %>aria-labelledby="<%= labelId %>"<% } else { %>aria-label="<%= labelText %>"<% } %>
+  aria-valuetext="<%= labelText %>"
+><%= labelText %></meter>

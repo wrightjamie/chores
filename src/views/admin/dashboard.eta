@@ -4,6 +4,8 @@
   class="visually-hidden"
   data-admin-page
   data-qc-count="<%= it.qcQueue.length %>"
+  data-unrated-count="<%= it.unratedQueue.length %>"
+  data-bonus-sig="<%= it.activeBonusOffers.map((o) => `${o.id}:${o.status}:${o.claimed_by || ''}`).join(',') %>"
   data-runs-sig="<%= it.activeRuns.map((r) => `${r.id}:${r.status}`).join(',') %>"
 >Parent Dashboard</h1>
 
@@ -11,6 +13,8 @@
   <div class="alert alert-danger" role="alert">❌ <%= it.errorMsg %></div>
 <% } else if (it.flashMsg === 'rota_swapped') { %>
   <div class="alert alert-success">🔄 Weekly rota swapped!</div>
+<% } else if (it.flashMsg === 'bonus_opened') { %>
+  <div class="alert alert-success">✨ Bonus chore opened for claiming!</div>
 <% } %>
 
 <% if (it.activeSchool) { %>
@@ -38,23 +42,78 @@
   <h2 id="qc-heading">Waiting for Approval (<%= it.qcQueue.length %>)</h2>
   <ul class="chore-list">
     <% for (const item of it.qcQueue) { %>
-      <li class="chore-row">
+      <li class="chore-row <%= Number(item.is_bonus) === 1 ? 'is-bonus' : '' %>">
         <div class="chore-main">
           <span class="chore-icon" aria-hidden="true"><%= item.icon %></span>
-          <div>
-            <div class="chore-title"><%= item.member_emoji %> <%= item.member_name %> — <%= item.title %></div>
+          <div class="chore-body">
+            <div class="chore-title">
+              <%= item.member_emoji %> <%= item.member_name %> — <%= item.title %>
+              <% if (Number(item.is_bonus) === 1) { %>
+                <span class="badge badge-boosted">✨ Bonus</span>
+              <% } %>
+              <% if (item.isLate) { %>
+                <span class="badge badge-warn">Late (×<%= it.lateMultiplier %>)</span>
+              <% } %>
+            </div>
             <div class="chore-meta">Submitted <%= item.submittedHuman %> · Due <%= item.dueHuman %></div>
+            <% if (item.chore_description) { %>
+              <details class="chore-criteria">
+                <summary>Star criteria</summary>
+                <p class="chore-criteria-body"><%= item.chore_description %></p>
+              </details>
+            <% } %>
           </div>
         </div>
         <div class="qc-actions">
-          <form action="/admin/occurrences/<%= item.id %>/approve" method="post" class="inline-form">
+          <form action="/admin/occurrences/<%= item.id %>/approve" method="post" class="inline-form rating-form">
             <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+            <%~ include('../components/rating-input.eta', { id: `qc-rating-${item.id}`, name: 'rating', value: 5, label: `Rating for ${item.title}` }) %>
             <button type="submit" class="btn btn-primary btn-sm">✅ Approve</button>
           </form>
           <form action="/admin/occurrences/<%= item.id %>/reject" method="post" class="inline-form reject-form">
             <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
             <input type="text" name="reason" placeholder="Reason (optional)" aria-label="Rejection reason" class="input-sm">
             <button type="submit" class="btn btn-danger btn-sm">🔄 Reject</button>
+          </form>
+        </div>
+      </li>
+    <% } %>
+  </ul>
+</section>
+<% } %>
+
+<% if (it.unratedQueue.length > 0) { %>
+<section class="card qc-section" aria-labelledby="rate-heading">
+  <h2 id="rate-heading">Rate Completed Chores (<%= it.unratedQueue.length %>)</h2>
+  <ul class="chore-list">
+    <% for (const item of it.unratedQueue) { %>
+      <li class="chore-row <%= Number(item.is_bonus) === 1 ? 'is-bonus' : '' %>">
+        <div class="chore-main">
+          <span class="chore-icon" aria-hidden="true"><%= item.icon %></span>
+          <div class="chore-body">
+            <div class="chore-title">
+              <%= item.member_emoji %> <%= item.member_name %> — <%= item.title %>
+              <% if (Number(item.is_bonus) === 1) { %>
+                <span class="badge badge-boosted">✨ Bonus (+<%= item.bonusRateText %>★/star)</span>
+              <% } else if (item.isLate) { %>
+                <span class="badge badge-warn">Late (×<%= item.lateMultiplier %>)</span>
+              <% } %>
+            </div>
+            <div class="chore-meta">Completed <%= item.doneHuman %><% if (Number(item.is_bonus) !== 1) { %> · Due <%= item.dueHuman %><% } %></div>
+            <% if (item.chore_description) { %>
+              <details class="chore-criteria">
+                <summary>Star criteria</summary>
+                <p class="chore-criteria-body"><%= item.chore_description %></p>
+              </details>
+            <% } %>
+          </div>
+        </div>
+        <div class="qc-actions">
+          <form action="/admin/occurrences/<%= item.id %>/rate" method="post" class="inline-form rating-form">
+            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+            <input type="hidden" name="return_to" value="/admin">
+            <%~ include('../components/rating-input.eta', { id: `rate-rating-${item.id}`, name: 'rating', value: 5, label: `Rating for ${item.title}` }) %>
+            <button type="submit" class="btn btn-primary btn-sm">⭐ Rate</button>
           </form>
         </div>
       </li>
@@ -79,6 +138,11 @@
           <% } %>
         </span>
         <span class="member-row-right" data-member-right>
+          <span
+            class="badge score-pill <%= m.weeklyScore.finalScore != null && m.weeklyScore.finalScore > 5 ? 'is-boosted' : '' %>"
+            data-member-score
+            title="Weekly score"
+          >⭐ <%= m.weeklyScoreText %></span>
           <span class="member-row-count" data-member-outstanding><%= m.computed.outstanding %> left</span>
           <% if (m.computed.overdue > 0) { %>
             <span class="badge badge-danger" data-member-overdue><%= m.computed.overdue %> overdue</span>
@@ -100,6 +164,35 @@
     <% } %>
   </div>
 </section>
+
+<% if (it.activeBonusOffers.length > 0) { %>
+  <div class="active-runs">
+    <% for (const offer of it.activeBonusOffers) { %>
+      <div class="alert alert-info">
+        <span>
+          <%= offer.icon %> <strong><%= offer.title %></strong> —
+          <% if (offer.status === 'open') { %>
+            Open for claiming (opened <%= offer.openedHuman %>)
+          <% } else { %>
+            Claimed by <%= offer.claimed_by_emoji %> <%= offer.claimed_by_name %> (<%= offer.claimedHuman %>)
+          <% } %>
+        </span>
+        <div class="actions-cell">
+          <% if (offer.status === 'claimed' && offer.occurrence_status === 'open') { %>
+            <form action="/admin/bonus-offers/<%= offer.id %>/unclaim" method="post" class="inline-form">
+              <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+              <button type="submit" class="btn btn-secondary btn-sm">Release</button>
+            </form>
+          <% } %>
+          <form action="/admin/bonus-offers/<%= offer.id %>/cancel" method="post" class="inline-form">
+            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+            <button type="submit" class="btn btn-secondary btn-sm">Cancel</button>
+          </form>
+        </div>
+      </div>
+    <% } %>
+  </div>
+<% } %>
 
 <% if (it.activeRuns.length > 0) { %>
   <div class="active-runs">
@@ -138,6 +231,21 @@
         <button type="submit" class="btn btn-primary btn-sm" title="<%= t.summaryText %>">
           <span aria-hidden="true"><%= t.icon %></span>
           <span><%= t.name %></span>
+        </button>
+      </form>
+    <% } %>
+  </section>
+<% } %>
+
+<% if (it.bonusChores.length > 0) { %>
+  <section class="bonus-bar" aria-label="Bonus chores">
+    <span class="trigger-bar-label">Bonus:</span>
+    <% for (const b of it.bonusChores) { %>
+      <form action="/admin/bonus/<%= b.id %>/open" method="post" class="inline-form">
+        <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+        <button type="submit" class="btn btn-secondary btn-sm" title="Open bonus chore for claiming (+<%= b.bonusRateText %>★ per star)">
+          <span aria-hidden="true"><%= b.icon %></span>
+          <span><%= b.title %></span>
         </button>
       </form>
     <% } %>

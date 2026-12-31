@@ -73,7 +73,8 @@
       if (assignSelect) {
         const val = assignSelect.value;
         choreForm.querySelector('[data-assign-group="single"]').hidden = val !== 'member';
-        choreForm.querySelector('[data-assign-group="multi"]').hidden = val === 'member';
+        choreForm.querySelector('[data-assign-group="multi"]').hidden =
+          val === 'member' || val === 'any_child';
         choreForm.querySelector('[data-assign-group="rotate"]').hidden = val !== 'rotate_weekly';
       }
       if (schedSelect) {
@@ -81,6 +82,10 @@
         choreForm.querySelector('[data-sched-group="daily"]').hidden = val !== 'daily';
         choreForm.querySelector('[data-sched-group="every_n_weeks"]').hidden =
           val !== 'every_n_weeks';
+        const regularOnly = choreForm.querySelector('[data-regular-only]');
+        if (regularOnly) regularOnly.hidden = val === 'bonus';
+        const bonusOnly = choreForm.querySelector('[data-bonus-only]');
+        if (bonusOnly) bonusOnly.hidden = val !== 'bonus';
       }
     };
 
@@ -198,6 +203,8 @@
     }
   };
 
+  const initialBonusCount = Number(meHero?.getAttribute('data-bonus-count') || 0);
+
   const syncMeSummary = async () => {
     try {
       const res = await fetch('/me/summary.json');
@@ -206,6 +213,30 @@
       updateProgressRing(data.outstandingCount, data.totalForRing, data.overdue > 0);
       updateLockPill(data.locked);
       updateHeaderBadge(data.outstandingCount, data.overdue > 0);
+      if (data.weeklyScore) {
+        const scoreValEl = document.querySelector('[data-weekly-score-value]');
+        if (scoreValEl) {
+          scoreValEl.textContent =
+            data.weeklyScore.finalScore != null ? `${data.weeklyScore.finalScoreText}★` : '—';
+          scoreValEl.classList.toggle(
+            'is-boosted',
+            data.weeklyScore.finalScore != null && data.weeklyScore.finalScore > 5
+          );
+        }
+        const meterEl = document.querySelector('[data-weekly-score] meter.rating');
+        if (meterEl) {
+          const mv = String(data.weeklyScore.meterValue ?? 0);
+          meterEl.setAttribute('value', mv);
+          meterEl.style.setProperty('--control-value', mv);
+        }
+      }
+      if (
+        typeof data.availableBonusCount === 'number' &&
+        data.availableBonusCount !== initialBonusCount &&
+        !document.querySelector('dialog[open]')
+      ) {
+        window.location.reload();
+      }
     } catch {
       // ignore transient network errors
     }
@@ -599,6 +630,8 @@
   if (meHero || adminPage) {
     let timer = null;
     const initialQcCount = Number(adminPage?.getAttribute('data-qc-count') || 0);
+    const initialUnratedCount = Number(adminPage?.getAttribute('data-unrated-count') || 0);
+    const initialBonusSig = adminPage?.getAttribute('data-bonus-sig') || '';
     const initialRunsSig = adminPage?.getAttribute('data-runs-sig') || '';
 
     const canReloadDashboard = () => {
@@ -612,6 +645,11 @@
       const row = document.querySelector(`.member-status-row[data-member-id="${m.id}"]`);
       if (!row) return;
       const right = row.querySelector('[data-member-right]');
+      const scoreEl = row.querySelector('[data-member-score]');
+      if (scoreEl && typeof m.weeklyScoreText === 'string') {
+        scoreEl.textContent = `⭐ ${m.weeklyScoreText}`;
+        scoreEl.classList.toggle('is-boosted', m.weeklyScore != null && m.weeklyScore > 5);
+      }
       const countEl = row.querySelector('[data-member-outstanding]');
       if (countEl) countEl.textContent = `${m.outstanding} left`;
 
@@ -671,8 +709,13 @@
           const runsSig = Array.isArray(data.activeRuns)
             ? data.activeRuns.map((r) => `${r.id}:${r.status}`).join(',')
             : '';
+          const bonusSig =
+            typeof data.activeBonusOffersSig === 'string' ? data.activeBonusOffersSig : '';
           if (
-            (data.qcCount !== initialQcCount || runsSig !== initialRunsSig) &&
+            (data.qcCount !== initialQcCount ||
+              data.unratedCount !== initialUnratedCount ||
+              bonusSig !== initialBonusSig ||
+              runsSig !== initialRunsSig) &&
             canReloadDashboard()
           ) {
             window.location.reload();
@@ -782,4 +825,50 @@
     if (e.target.hasAttribute?.('aria-invalid')) syncAria(e.target);
   });
   document.addEventListener('invalid', (e) => syncAria(e.target), true);
+  // 11. Star Rating sync, hover preview, and typed attr() fallback (Modern Web Guidance)
+  const syncRatingControl = (range) => {
+    range.style.setProperty('--control-value', range.value);
+    range.setAttribute('aria-valuetext', `${range.value} out of ${range.max || 5} stars`);
+    const output = range.closest('.rating-input-wrap')?.querySelector('[data-rating-output]');
+    if (output) output.textContent = `${range.value}★`;
+  };
+
+  for (const range of document.querySelectorAll('input[type="range"].rating[data-rating-input]')) {
+    syncRatingControl(range);
+    range.addEventListener('input', () => syncRatingControl(range));
+
+    const clearPreview = () => range.style.removeProperty('--pointer-x');
+    range.addEventListener('pointermove', (event) => {
+      if (event.pointerType === 'touch' || range.disabled) return;
+      const { left, right, width } = range.getBoundingClientRect();
+      if (!width) return;
+      const x =
+        getComputedStyle(range).direction === 'rtl' ? right - event.clientX : event.clientX - left;
+      range.style.setProperty('--pointer-x', String(Math.min(1, Math.max(0, x / width))));
+    });
+    for (const type of ['pointerleave', 'pointercancel', 'blur', 'input']) {
+      range.addEventListener(type, clearPreview);
+    }
+    window.addEventListener('blur', clearPreview);
+  }
+
+  if (
+    typeof CSS !== 'undefined' &&
+    typeof CSS.supports === 'function' &&
+    !CSS.supports('width', 'attr(value type(<number>), 0)')
+  ) {
+    const attrProps = { min: '--min', max: '--max', step: '--step', value: '--control-value' };
+    const syncAttrs = (el) => {
+      for (const [name, prop] of Object.entries(attrProps)) {
+        if (el.hasAttribute(name)) el.style.setProperty(prop, el[name]);
+      }
+    };
+    const ratingObserver = new MutationObserver((records) => {
+      for (const record of records) syncAttrs(record.target);
+    });
+    for (const el of document.querySelectorAll('meter.rating, input[type="range"].rating')) {
+      syncAttrs(el);
+      ratingObserver.observe(el, { attributes: true, attributeFilter: Object.keys(attrProps) });
+    }
+  }
 })();

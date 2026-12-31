@@ -42,10 +42,13 @@ export function registerAdminMembersRoutes(app, { db, clock, pushService }) {
       targetMember,
       allMembers,
       summary,
+      weeklyScore: summary.weeklyScore,
+      lateMultiplier: summary.lateMultiplier,
       lastResult: lockRow?.last_result || null,
       lastSentAt: lockRow?.last_sent_at
         ? formatDueHuman(lockRow.last_sent_at, clock.tz, clock.now())
         : null,
+      errorMsg: request.query?.err ? String(request.query.err) : null,
     });
   });
 

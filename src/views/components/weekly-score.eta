@@ -1,0 +1,38 @@
+<%
+  const ws = it.weeklyScore || {};
+  const labelId = it.labelId || 'weekly-score-label';
+  const fmt = (n) => {
+    if (n == null || !Number.isFinite(Number(n))) return '—';
+    const r = Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+    const f = r.toFixed(2);
+    return f.endsWith('0') ? r.toFixed(1) : f;
+  };
+  const finalVal = ws.finalScore;
+  const finalText = fmt(finalVal);
+  const meterVal = ws.meterValue != null ? ws.meterValue : (finalVal != null ? Math.min(5, Math.max(0, finalVal)) : 0);
+  const isBoosted = finalVal != null && finalVal > 5;
+  const ariaLabel = finalVal != null ? `Weekly score: ${finalText} out of 5` : 'Weekly score: no rated chores yet';
+%>
+<div class="weekly-score-strip" data-weekly-score>
+  <div class="weekly-score-main">
+    <span id="<%= labelId %>" class="weekly-score-label">Weekly score: <strong class="score-value <%= isBoosted ? 'is-boosted' : '' %>" data-weekly-score-value><%= finalVal != null ? `${finalText}★` : '—' %></strong></span>
+    <%~ include('./rating-meter.eta', { value: meterVal, labelId, labelText: ariaLabel, size: 'sm' }) %>
+  </div>
+  <div class="weekly-score-pills">
+    <% if (ws.baseAverage != null) { %>
+      <span class="score-pill">Base <%= fmt(ws.baseAverage) %>★</span>
+    <% } %>
+    <% if (ws.bonusBoost && ws.bonusBoost > 0) { %>
+      <span class="score-pill is-boosted">+<%= fmt(ws.bonusBoost) %>★ bonus</span>
+    <% } %>
+    <% if (ws.overdueZeroCount && ws.overdueZeroCount > 0) { %>
+      <span class="score-pill is-warn"><%= ws.overdueZeroCount %> overdue (0★)</span>
+    <% } %>
+    <% if (ws.unratedCount && ws.unratedCount > 0) { %>
+      <span class="score-pill"><%= ws.unratedCount %> awaiting rating</span>
+    <% } %>
+    <% if (finalVal == null && (!ws.unratedCount || ws.unratedCount === 0)) { %>
+      <span class="muted small">No rated chores yet this week</span>
+    <% } %>
+  </div>
+</div>

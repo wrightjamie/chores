@@ -26,19 +26,23 @@ export function parseImpacts(input) {
 
 /**
  * An occurrence is outstanding if it has appeared and is open or pending_approval.
- * @param {{ status: string, appears_at: string }} occ
+ * Bonus chores never count as outstanding for locks or required counts.
+ * @param {{ status: string, appears_at: string, is_bonus?: number | boolean }} occ
  * @param {string} nowIso
  */
 export function isOccurrenceOutstanding(occ, nowIso) {
+  if (Number(occ.is_bonus) === 1) return false;
   return (occ.status === 'open' || occ.status === 'pending_approval') && occ.appears_at <= nowIso;
 }
 
 /**
  * An occurrence is overdue if status IN ('open', 'pending_approval') and appears_at <= now and due_at <= now.
- * @param {{ status: string, appears_at: string, due_at: string }} occ
+ * Bonus chores never become overdue or lock devices.
+ * @param {{ status: string, appears_at: string, due_at: string, is_bonus?: number | boolean }} occ
  * @param {string} nowIso
  */
 export function isOccurrenceOverdue(occ, nowIso) {
+  if (Number(occ.is_bonus) === 1) return false;
   return (
     (occ.status === 'open' || occ.status === 'pending_approval') &&
     occ.appears_at <= nowIso &&

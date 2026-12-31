@@ -1,11 +1,25 @@
 <% const variant = it.variant || 'default'; %>
 <% const mode = it.mode || 'member'; %>
 <% const occ = it.occ; %>
-<li class="chore-row <%= variant === 'overdue' ? 'is-overdue' : (variant === 'pending' ? 'is-pending' : (variant === 'done' ? 'is-done' : '')) %>" data-occ-id="<%= occ.id %>">
+<% const isBonus = Number(occ.is_bonus) === 1; %>
+<%
+  const fmtScore = (n) => {
+    if (n == null || !Number.isFinite(Number(n))) return '';
+    const r = Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+    const f = r.toFixed(2);
+    return f.endsWith('0') ? r.toFixed(1) : f;
+  };
+%>
+<li class="chore-row <%= variant === 'overdue' ? 'is-overdue' : (variant === 'pending' ? 'is-pending' : (variant === 'done' ? 'is-done' : '')) %> <%= isBonus ? 'is-bonus' : '' %>" data-occ-id="<%= occ.id %>">
   <div class="chore-main">
     <span class="chore-icon" aria-hidden="true"><%= variant === 'done' ? '✅' : occ.icon %></span>
-    <div>
-      <div class="chore-title"><%= occ.title %></div>
+    <div class="chore-body">
+      <div class="chore-title">
+        <%= occ.title %>
+        <% if (isBonus) { %>
+          <span class="badge badge-boosted">✨ Bonus</span>
+        <% } %>
+      </div>
       <div class="chore-meta">
         <% if (variant === 'overdue') { %>
           Was due <%= occ.dueHuman %><%= mode === 'member' && occ.requires_approval ? ' · 👀 Parent check' : '' %>
@@ -13,10 +27,31 @@
           <%= mode === 'admin' ? `Due ${occ.dueHuman}` : `Submitted · Due ${occ.dueHuman}` %>
         <% } else if (variant === 'done') { %>
           Completed <%= occ.doneHuman %>
+          <% if (occ.score && occ.score.rated) { %>
+            <% if (occ.score.isBonus) { %>
+              · <span class="badge badge-boosted"><%= occ.score.rating %>★ (+<%= fmtScore(occ.score.bonusBoost) %> bonus)</span>
+            <% } else if (occ.score.isLate) { %>
+              · <span class="badge badge-warn"><%= occ.score.rating %>★ → <%= fmtScore(occ.score.effectiveScore) %>★ (late)</span>
+            <% } else { %>
+              · <span class="badge badge-success"><%= occ.score.rating %>★</span>
+            <% } %>
+          <% } else { %>
+            · <span class="badge">Awaiting rating</span>
+          <% } %>
         <% } else { %>
-          Due <%= occ.dueHuman %><%= mode === 'member' && occ.requires_approval ? ' · 👀 Parent check' : '' %>
+          <% if (isBonus) { %>
+            Bonus chore (+<%= occ.bonusRateText || '0.1' %>★ per star)
+          <% } else { %>
+            Due <%= occ.dueHuman %><%= mode === 'member' && occ.requires_approval ? ' · 👀 Parent check' : '' %>
+          <% } %>
         <% } %>
       </div>
+      <% if (occ.chore_description) { %>
+        <details class="chore-criteria">
+          <summary>Star criteria</summary>
+          <p class="chore-criteria-body"><%= occ.chore_description %></p>
+        </details>
+      <% } %>
       <% if (mode === 'member' && occ.rejection_reason && (variant === 'overdue' || variant === 'default')) { %>
         <div class="rejection-banner">🔄 Needs another look: <%= occ.rejection_reason %></div>
       <% } %>
@@ -29,6 +64,7 @@
         <form action="/admin/occurrences/<%= occ.id %>/approve" method="post" class="inline-form">
           <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
           <input type="hidden" name="return_to" value="<%= it.returnTo || '/admin' %>">
+          <%~ include('./rating-input.eta', { id: `mc-approve-rating-${occ.id}`, name: 'rating', value: 5, label: `Rating for ${occ.title}` }) %>
           <button type="submit" class="btn btn-primary btn-sm">✅ Approve</button>
         </form>
         <form action="/admin/occurrences/<%= occ.id %>/reject" method="post" class="inline-form">
@@ -45,11 +81,13 @@
           <input type="hidden" name="return_to" value="<%= it.returnTo || '/admin' %>">
           <button type="submit" class="btn <%= variant === 'overdue' ? 'btn-danger' : (it.btnStyle || 'btn-primary') %> btn-sm">Done</button>
         </form>
-        <form action="/admin/occurrences/<%= occ.id %>/excuse" method="post" class="inline-form">
-          <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-          <input type="hidden" name="return_to" value="<%= it.returnTo || '/admin' %>">
-          <button type="submit" class="btn btn-secondary btn-sm">Excuse</button>
-        </form>
+        <% if (!isBonus) { %>
+          <form action="/admin/occurrences/<%= occ.id %>/excuse" method="post" class="inline-form">
+            <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+            <input type="hidden" name="return_to" value="<%= it.returnTo || '/admin' %>">
+            <button type="submit" class="btn btn-secondary btn-sm">Excuse</button>
+          </form>
+        <% } %>
       </div>
     <% } %>
   <% } else if (variant === 'pending') { %>
@@ -62,9 +100,17 @@
       </form>
     <% } %>
   <% } else { %>
-    <form action="/me/occurrences/<%= occ.id %>/done" method="post" data-done-form>
-      <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-      <button type="submit" class="btn <%= variant === 'overdue' ? 'btn-danger' : (it.btnStyle || 'btn-primary') %> btn-tick">Done</button>
-    </form>
+    <div class="actions-cell">
+      <% if (isBonus && occ.bonus_offer_id) { %>
+        <form action="/me/bonus-offers/<%= occ.bonus_offer_id %>/unclaim" method="post" class="inline-form">
+          <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+          <button type="submit" class="btn btn-secondary btn-sm">Release</button>
+        </form>
+      <% } %>
+      <form action="/me/occurrences/<%= occ.id %>/done" method="post" data-done-form>
+        <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+        <button type="submit" class="btn <%= variant === 'overdue' ? 'btn-danger' : (it.btnStyle || 'btn-primary') %> btn-tick">Done</button>
+      </form>
+    </div>
   <% } %>
 </li>

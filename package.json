@@ -1,6 +1,6 @@
 {
   "name": "chores",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Self-hosted family chores & to-do web app with Home Assistant integration and Web Push notifications",
   "type": "module",
   "private": true,

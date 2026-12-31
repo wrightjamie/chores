@@ -3,7 +3,18 @@ import { parseAssignment } from '../domain/assignment.js';
 import { computeMemberLockState } from '../domain/locks.js';
 import { isDateInHoliday } from '../domain/holidays.js';
 import { canUndoByMember } from '../domain/occurrences.js';
+import {
+  computeOccurrenceScore,
+  formatBonusRate,
+  resolveBonusPointsPerStar,
+} from '../domain/ratings.js';
 import { getWeekKey } from '../domain/weeks.js';
+import { getAvailableBonusOffersForMember } from '../services/bonus.js';
+import {
+  getBonusPointsPerStar,
+  getLateMultiplier,
+  getMemberWeeklyScore,
+} from '../services/ratings.js';
 
 /**
  * Require authenticated member; redirects to /login for HTML requests, 401 for JSON/API.
@@ -122,7 +133,8 @@ export function formatDateHuman(dateStr, tz = 'Europe/London') {
 }
 
 /**
- * Build the complete member view summary (ring counts, overdue, dueToday, waiting, thisWeek, doneToday).
+ * Build the complete member view summary (ring counts, overdue, dueToday, waiting, thisWeek,
+ * doneToday, claimedBonus, availableBonusOffers, weeklyScore).
  */
 export function buildMemberSummary(db, clock, member) {
   const nowDt = clock.now();
@@ -136,9 +148,15 @@ export function buildMemberSummary(db, clock, member) {
     .toUTC()
     .toISO();
 
+  const lateMultiplier = getLateMultiplier(db);
+  const bonusPointsPerStar = getBonusPointsPerStar(db);
+  const weeklyScore = getMemberWeeklyScore(db, clock, member.id);
+  const availableBonusOffers = getAvailableBonusOffersForMember(db, member);
+
   const allOccs = db
     .prepare(
-      `SELECT o.*, c.assignment_json
+      `SELECT o.*, c.assignment_json, c.description AS chore_description,
+              c.bonus_points_per_star AS chore_bonus_points_per_star
        FROM occurrences o
        JOIN chores c ON c.id = o.chore_id
        WHERE o.member_id = ?
@@ -159,17 +177,28 @@ export function buildMemberSummary(db, clock, member) {
   const waitingCheck = [];
   const thisWeek = [];
   const doneToday = [];
+  const claimedBonus = [];
 
   for (const occ of allOccs) {
     const appeared = occ.appears_at <= nowIso;
+    const isBonus = Number(occ.is_bonus) === 1;
     const isDueTodayOrEarlier = occ.due_at <= todayEndIso;
     const isInThisWeek = occ.due_at <= weekEndIso;
 
-    if (occ.status === 'pending_approval' && appeared) {
+    if (isBonus && occ.status === 'open') {
+      claimedBonus.push({
+        ...occ,
+        bonusRateText: formatBonusRate(resolveBonusPointsPerStar(occ, bonusPointsPerStar)),
+        dueHuman: formatDueHuman(occ.due_at, clock.tz, nowDt),
+      });
+    } else if (occ.status === 'pending_approval' && appeared) {
       waitingCheck.push({
         ...occ,
+        bonusRateText: isBonus
+          ? formatBonusRate(resolveBonusPointsPerStar(occ, bonusPointsPerStar))
+          : null,
         dueHuman: formatDueHuman(occ.due_at, clock.tz, nowDt),
-        isOverdue: occ.due_at <= nowIso,
+        isOverdue: !isBonus && occ.due_at <= nowIso,
       });
     } else if (occ.status === 'open' && appeared) {
       if (occ.due_at <= nowIso) {
@@ -198,13 +227,17 @@ export function buildMemberSummary(db, clock, member) {
         ...occ,
         doneHuman: formatDueHuman(occ.done_at, clock.tz, nowDt),
         canUndo,
+        score: computeOccurrenceScore(occ, lateMultiplier, bonusPointsPerStar),
+        lateMultiplier,
       });
     }
   }
 
-  // Ring counts for this week's appeared/current chores
-  const outstandingCount = overdue.length + dueToday.length + waitingCheck.length + thisWeek.length;
-  const totalForRing = outstandingCount + doneToday.length;
+  // Ring counts for this week's required appeared/current chores (bonus chores excluded)
+  const regularWaitingCount = waitingCheck.filter((o) => Number(o.is_bonus) !== 1).length;
+  const regularDoneTodayCount = doneToday.filter((o) => Number(o.is_bonus) !== 1).length;
+  const outstandingCount = overdue.length + dueToday.length + regularWaitingCount + thisWeek.length;
+  const totalForRing = outstandingCount + regularDoneTodayCount;
 
   const nextThisWeekDue = thisWeek.length > 0 ? thisWeek[0].dueHuman : null;
 
@@ -218,6 +251,11 @@ export function buildMemberSummary(db, clock, member) {
     thisWeek,
     nextThisWeekDue,
     doneToday,
+    claimedBonus,
+    availableBonusOffers,
+    weeklyScore,
+    lateMultiplier,
+    bonusPointsPerStar,
   };
 }
 

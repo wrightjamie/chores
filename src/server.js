@@ -206,7 +206,7 @@ export async function buildApp({
              COUNT(*) AS outstanding,
              SUM(CASE WHEN due_at <= ? THEN 1 ELSE 0 END) AS overdue
            FROM occurrences
-           WHERE member_id = ? AND status IN ('open', 'pending_approval') AND appears_at <= ?`
+           WHERE member_id = ? AND is_bonus = 0 AND status IN ('open', 'pending_approval') AND appears_at <= ?`
         )
         .get(nowIso, request.member.id, nowIso);
       myOutstandingCount = row?.outstanding || 0;

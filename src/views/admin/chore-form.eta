@@ -27,8 +27,8 @@
   </div>
 
   <div class="field">
-    <label for="description">Description (optional)</label>
-    <input type="text" id="description" name="description" value="<%= c ? c.description : '' %>">
+    <label for="description">Description &amp; Star Criteria (optional)</label>
+    <textarea id="description" name="description" rows="4" placeholder="e.g. 5★: Thorough and tidy&#10;3★: Mostly done&#10;1★: Incomplete"><%= c ? c.description : '' %></textarea>
   </div>
 
   <fieldset>
@@ -41,6 +41,7 @@
         <option value="each" <%= atype === 'each' ? 'selected' : '' %>>Each listed member</option>
         <option value="alternate" <%= atype === 'alternate' ? 'selected' : '' %>>Alternate (turn-based)</option>
         <option value="rotate_weekly" <%= atype === 'rotate_weekly' ? 'selected' : '' %>>Rotate weekly</option>
+        <option value="any_child" <%= atype === 'any_child' ? 'selected' : '' %>>Any child (first to claim — ideal for bonus chores)</option>
       </select>
     </div>
 
@@ -81,7 +82,23 @@
         <option value="daily" <%= stype === 'daily' ? 'selected' : '' %>>Daily (selected weekdays)</option>
         <option value="every_n_weeks" <%= stype === 'every_n_weeks' ? 'selected' : '' %>>Every N weeks</option>
         <option value="trigger" <%= stype === 'trigger' ? 'selected' : '' %>>Trigger-only (e.g. Dinner)</option>
+        <option value="bonus" <%= stype === 'bonus' ? 'selected' : '' %>>Bonus (parent-opened, boosts weekly score)</option>
       </select>
+    </div>
+
+    <div class="field" data-bonus-only>
+      <label for="bonus_points_per_star">Bonus score per star (optional override, 0–5)</label>
+      <input
+        type="number"
+        id="bonus_points_per_star"
+        name="bonus_points_per_star"
+        min="0"
+        max="5"
+        step="0.05"
+        value="<%= c && c.bonus_points_per_star != null ? c.bonus_points_per_star : '' %>"
+        placeholder="Default (<%= it.globalBonusPointsPerStar %>)"
+      >
+      <span class="muted small">Leave blank to use the global default (+<%= it.globalBonusPointsPerStar %>★ per star from Settings).</span>
     </div>
 
     <div data-sched-group="daily">
@@ -140,30 +157,35 @@
   </fieldset>
 
   <fieldset>
-    <legend>Overdue Impacts & Options</legend>
-    <% const impacts = c ? c.impacts : ['notify_assignee', 'ha_lock_devices']; %>
-    <div class="checkbox-grid">
-      <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="notify_assignee" <%= impacts.includes('notify_assignee') ? 'checked' : '' %>><span>Notify assignee</span></label>
-      <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="notify_parents" <%= impacts.includes('notify_parents') ? 'checked' : '' %>><span>Notify parents</span></label>
-      <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="ha_lock_devices" <%= impacts.includes('ha_lock_devices') ? 'checked' : '' %>><span>Lock devices via Home Assistant</span></label>
-      <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="ha_webhook" <%= impacts.includes('ha_webhook') ? 'checked' : '' %>><span>Custom HA action</span></label>
-    </div>
-
-    <div class="form-row">
-      <div class="field">
-        <label for="overdue_ha_action">Custom HA action string (optional)</label>
-        <input type="text" id="overdue_ha_action" name="overdue_ha_action" value="<%= c && c.overdue_ha_action ? c.overdue_ha_action : '' %>">
+    <legend>Overdue Impacts &amp; Options</legend>
+    <div data-regular-only class="stack-form">
+      <% const impacts = c ? c.impacts : ['notify_assignee', 'ha_lock_devices']; %>
+      <div class="checkbox-grid">
+        <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="notify_assignee" <%= impacts.includes('notify_assignee') ? 'checked' : '' %>><span>Notify assignee</span></label>
+        <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="notify_parents" <%= impacts.includes('notify_parents') ? 'checked' : '' %>><span>Notify parents</span></label>
+        <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="ha_lock_devices" <%= impacts.includes('ha_lock_devices') ? 'checked' : '' %>><span>Lock devices via Home Assistant</span></label>
+        <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="ha_webhook" <%= impacts.includes('ha_webhook') ? 'checked' : '' %>><span>Custom HA action</span></label>
       </div>
-      <div class="field">
-        <label for="reminder_minutes_before">Reminder minutes before due (optional)</label>
-        <input type="number" id="reminder_minutes_before" name="reminder_minutes_before" min="1" value="<%= c && c.reminder_minutes_before != null ? c.reminder_minutes_before : '' %>">
+
+      <div class="form-row">
+        <div class="field">
+          <label for="overdue_ha_action">Custom HA action string (optional)</label>
+          <input type="text" id="overdue_ha_action" name="overdue_ha_action" value="<%= c && c.overdue_ha_action ? c.overdue_ha_action : '' %>">
+        </div>
+        <div class="field">
+          <label for="reminder_minutes_before">Reminder minutes before due (optional)</label>
+          <input type="number" id="reminder_minutes_before" name="reminder_minutes_before" min="1" value="<%= c && c.reminder_minutes_before != null ? c.reminder_minutes_before : '' %>">
+        </div>
+      </div>
+
+      <div class="checkbox-grid">
+        <label class="checkbox-row"><input type="checkbox" name="pause_on_holiday" value="1" <%= !c || c.pause_on_holiday ? 'checked' : '' %>><span>Pause during chore pause</span></label>
+        <label class="checkbox-row"><input type="checkbox" name="pause_on_school_holiday" value="1" <%= c && c.pause_on_school_holiday ? 'checked' : '' %>><span>Pause during school holidays</span></label>
       </div>
     </div>
 
     <div class="checkbox-grid">
       <label class="checkbox-row"><input type="checkbox" name="requires_approval" value="1" <%= c && c.requires_approval ? 'checked' : '' %>><span>Requires parent approval (Quality Control)</span></label>
-      <label class="checkbox-row"><input type="checkbox" name="pause_on_holiday" value="1" <%= !c || c.pause_on_holiday ? 'checked' : '' %>><span>Pause during chore pause</span></label>
-      <label class="checkbox-row"><input type="checkbox" name="pause_on_school_holiday" value="1" <%= c && c.pause_on_school_holiday ? 'checked' : '' %>><span>Pause during school holidays</span></label>
     </div>
   </fieldset>
 

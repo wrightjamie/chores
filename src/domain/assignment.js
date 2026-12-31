@@ -19,6 +19,9 @@ export const assignmentSchema = z.discriminatedUnion('type', [
     member_ids: z.array(z.number().int().positive()).min(1),
     week_offset: z.number().int().default(0),
   }),
+  z.object({
+    type: z.literal('any_child'),
+  }),
 ]);
 
 /**
@@ -41,12 +44,19 @@ export function parseAssignment(input) {
  *   rotaOffset?: number,
  *   rotationIndex?: number,
  *   hasOpenAlternateOccurrence?: boolean,
+ *   childMemberIds?: number[],
  * }} [ctx]
  * @returns {number[]}
  */
 export function resolveAssignees(
   assignmentInput,
-  { weekIndex = 0, rotaOffset = 0, rotationIndex = 0, hasOpenAlternateOccurrence = false } = {}
+  {
+    weekIndex = 0,
+    rotaOffset = 0,
+    rotationIndex = 0,
+    hasOpenAlternateOccurrence = false,
+    childMemberIds = [],
+  } = {}
 ) {
   const assignment = parseAssignment(assignmentInput);
 
@@ -55,6 +65,8 @@ export function resolveAssignees(
       return [assignment.member_id];
     case 'each':
       return [...new Set(assignment.member_ids)];
+    case 'any_child':
+      return [...new Set(childMemberIds)];
     case 'alternate': {
       if (hasOpenAlternateOccurrence) {
         return [];
@@ -67,6 +79,28 @@ export function resolveAssignees(
       const idx = positiveMod(weekIndex + assignment.week_offset + rotaOffset, len);
       return [assignment.member_ids[idx]];
     }
+  }
+}
+
+/**
+ * Check whether a member is eligible to claim/receive a chore with the given assignment.
+ * @param {string | object} assignmentInput
+ * @param {{ id: number, role?: string }} member
+ */
+export function isMemberEligibleForAssignment(assignmentInput, member) {
+  if (!member) return false;
+  const assignment = parseAssignment(assignmentInput);
+  switch (assignment.type) {
+    case 'any_child':
+      return member.role === 'child';
+    case 'member':
+      return assignment.member_id === member.id;
+    case 'each':
+    case 'alternate':
+    case 'rotate_weekly':
+      return assignment.member_ids.includes(member.id);
+    default:
+      return false;
   }
 }
 

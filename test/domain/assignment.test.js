@@ -3,12 +3,29 @@ import {
   resolveAssignees,
   nextRotationIndex,
   prevRotationIndex,
+  isMemberEligibleForAssignment,
 } from '../../src/domain/assignment.js';
 
 describe('assignment domain', () => {
   it('resolves member and each assignments', () => {
     expect(resolveAssignees({ type: 'member', member_id: 3 })).toEqual([3]);
     expect(resolveAssignees({ type: 'each', member_ids: [3, 4, 3] })).toEqual([3, 4]);
+  });
+
+  it('supports any_child assignment and eligibility checks', () => {
+    const anyChild = { type: 'any_child' };
+    expect(resolveAssignees(anyChild, { childMemberIds: [3, 4, 3] })).toEqual([3, 4]);
+    expect(isMemberEligibleForAssignment(anyChild, { id: 3, role: 'child' })).toBe(true);
+    expect(isMemberEligibleForAssignment(anyChild, { id: 1, role: 'parent' })).toBe(false);
+    expect(
+      isMemberEligibleForAssignment({ type: 'member', member_id: 3 }, { id: 3, role: 'child' })
+    ).toBe(true);
+    expect(
+      isMemberEligibleForAssignment({ type: 'member', member_id: 3 }, { id: 4, role: 'child' })
+    ).toBe(false);
+    expect(
+      isMemberEligibleForAssignment({ type: 'each', member_ids: [3, 4] }, { id: 4, role: 'child' })
+    ).toBe(true);
   });
 
   it('alternate does not advance or duplicate while open/pending_approval exists', () => {

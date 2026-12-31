@@ -3,6 +3,24 @@
   <a href="/me" class="btn btn-secondary">Back to My Chores</a>
 </section>
 
+<% if (it.weeklyScore) { %>
+  <div class="card history-score-card">
+    <%~ include('./components/weekly-score.eta', {
+      weeklyScore: it.weeklyScore,
+      labelId: 'history-weekly-score-label'
+    }) %>
+  </div>
+<% } %>
+
+<%
+  const fmtScore = (n) => {
+    if (n == null || !Number.isFinite(Number(n))) return '';
+    const r = Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+    const f = r.toFixed(2);
+    return f.endsWith('0') ? r.toFixed(1) : f;
+  };
+%>
+
 <div class="card">
   <% if (it.rows.length === 0) { %>
     <p class="muted">No chore history in the last 14 days.</p>
@@ -14,15 +32,36 @@
           <th>Due</th>
           <th>Status</th>
           <th>Completed</th>
+          <th>Rating</th>
         </tr>
       </thead>
       <tbody>
         <% for (const r of it.rows) { %>
           <tr>
-            <td><%= r.icon %> <%= r.title %></td>
-            <td><%= r.dueHuman %></td>
+            <td>
+              <%= r.icon %> <%= r.title %>
+              <% if (Number(r.is_bonus) === 1) { %>
+                <span class="badge badge-boosted">✨ Bonus</span>
+              <% } %>
+            </td>
+            <td><%= Number(r.is_bonus) === 1 ? '—' : r.dueHuman %></td>
             <td><span class="badge"><%= r.status %></span></td>
             <td><%= r.doneHuman || '—' %></td>
+            <td>
+              <% if (r.score && r.score.rated) { %>
+                <% if (r.score.isBonus) { %>
+                  <span class="badge badge-boosted"><%= r.score.rating %>★ (+<%= fmtScore(r.score.bonusBoost) %> bonus)</span>
+                <% } else if (r.score.isLate) { %>
+                  <span class="badge badge-warn"><%= r.score.rating %>★ → <%= fmtScore(r.score.effectiveScore) %>★ (late)</span>
+                <% } else { %>
+                  <span class="badge badge-success"><%= r.score.rating %>★</span>
+                <% } %>
+              <% } else if (r.status === 'done') { %>
+                <span class="muted small">Awaiting rating</span>
+              <% } else { %>
+                —
+              <% } %>
+            </td>
           </tr>
         <% } %>
       </tbody>

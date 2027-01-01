@@ -4,6 +4,7 @@
   <nav aria-label="Parent sections">
     <ul class="ds-tabs">
       <li><a href="/admin" class="ds-tab"<% if (path === '/admin' || (path.startsWith('/admin/members/') && path.endsWith('/chores'))) { %> aria-current="page"<% } %>>Dashboard</a></li>
+      <li><a href="/admin/schedule" class="ds-tab"<% if (path.startsWith('/admin/schedule')) { %> aria-current="page"<% } %>>Schedule</a></li>
       <li><a href="/admin/holidays" class="ds-tab"<% if (path.startsWith('/admin/holidays')) { %> aria-current="page"<% } %>>Holidays</a></li>
       <li><a href="/admin/overrides" class="ds-tab"<% if (path.startsWith('/admin/overrides')) { %> aria-current="page"<% } %>>Overrides</a></li>
       <li><a href="/admin/history" class="ds-tab"<% if (path.startsWith('/admin/history')) { %> aria-current="page"<% } %>>History</a></li>

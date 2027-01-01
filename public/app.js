@@ -103,7 +103,16 @@
     const intervalInput = choreForm.querySelector('#interval');
     const weekOffsetInput = choreForm.querySelector('#week_offset');
     const haWebhookToggle = choreForm.querySelector('[data-ha-webhook-toggle]');
+    const assignStartGroup = choreForm.querySelector('[data-assign-group="start"]');
+    const assignStartSelect = choreForm.querySelector('[data-assign-start-select]');
+    const assignStartLabel = choreForm.querySelector('[data-assign-start-label]');
+    const assignStartHint = choreForm.querySelector('[data-assign-start-hint]');
+    const memberCheckboxes = [
+      ...choreForm.querySelectorAll('[data-assign-group="multi"] input[name="member_ids"]'),
+    ];
     let assignmentTouched = !choreForm.hasAttribute('data-is-new');
+    let preferredStartMemberId =
+      assignStartSelect?.getAttribute('data-initial-member') || assignStartSelect?.value || '';
 
     const setSectionHidden = (el, shouldHide) => {
       if (!el) return;
@@ -150,6 +159,8 @@
       // 4. Assignment sections
       if (assignSelect) {
         const assignVal = assignSelect.value;
+        const isRotate = assignVal === 'rotate_weekly';
+        const isTurnBased = isRotate || assignVal === 'alternate';
         setSectionHidden(
           choreForm.querySelector('[data-assign-group="single"]'),
           assignVal !== 'member'
@@ -158,10 +169,48 @@
           choreForm.querySelector('[data-assign-group="multi"]'),
           assignVal === 'member' || assignVal === 'any_child'
         );
-        setSectionHidden(
-          choreForm.querySelector('[data-assign-group="rotate"]'),
-          assignVal !== 'rotate_weekly'
-        );
+
+        const checkedMembers = memberCheckboxes
+          .filter((cb) => cb.checked)
+          .map((cb) => ({
+            id: cb.value,
+            name: cb.closest('label')?.querySelector('span')?.textContent?.trim() || cb.value,
+          }));
+
+        if (assignStartSelect) {
+          const currentVal = assignStartSelect.value;
+          assignStartSelect.replaceChildren();
+          for (const member of checkedMembers) {
+            const option = document.createElement('option');
+            option.value = member.id;
+            option.textContent = member.name;
+            assignStartSelect.appendChild(option);
+          }
+
+          const checkedIds = new Set(checkedMembers.map((m) => m.id));
+          if (preferredStartMemberId && checkedIds.has(preferredStartMemberId)) {
+            assignStartSelect.value = preferredStartMemberId;
+          } else if (currentVal && checkedIds.has(currentVal)) {
+            assignStartSelect.value = currentVal;
+            preferredStartMemberId = currentVal;
+          } else if (checkedMembers.length > 0) {
+            assignStartSelect.value = checkedMembers[0].id;
+            preferredStartMemberId = checkedMembers[0].id;
+          } else {
+            preferredStartMemberId = '';
+          }
+        }
+
+        if (assignStartLabel) {
+          assignStartLabel.textContent = isRotate ? 'Assigned this week' : 'Up next';
+        }
+        if (assignStartHint) {
+          assignStartHint.textContent = isRotate
+            ? 'Rotates to the next checked member each Monday.'
+            : 'Takes the current or next turn, then alternates through the checked members.';
+        }
+
+        setSectionHidden(assignStartGroup, !(isTurnBased && checkedMembers.length >= 2));
         setSectionHidden(
           choreForm.querySelector('[data-assign-group="any_child"]'),
           assignVal !== 'any_child'
@@ -173,6 +222,14 @@
       assignmentTouched = true;
       syncChoreForm();
     });
+
+    assignStartSelect?.addEventListener('change', () => {
+      preferredStartMemberId = assignStartSelect.value;
+    });
+
+    for (const cb of memberCheckboxes) {
+      cb.addEventListener('change', syncChoreForm);
+    }
 
     schedSelect?.addEventListener('change', () => {
       if (!assignmentTouched && assignSelect) {
@@ -189,6 +246,151 @@
     intervalInput?.addEventListener('input', syncChoreForm);
     intervalInput?.addEventListener('change', syncChoreForm);
     syncChoreForm();
+
+    // Live 4-week preview refresh (no initial fetch; SSR renders initial state)
+    const previewSection = document.querySelector('[data-chore-preview]');
+    const previewCountEl = previewSection?.querySelector('[data-chore-preview-count]');
+    const previewNoticeEl = previewSection?.querySelector('[data-chore-preview-notice]');
+    const previewTableWrap = previewSection?.querySelector('[data-chore-preview-table-wrap]');
+    const previewBody = previewSection?.querySelector('tbody');
+    const previewFieldNames = new Set([
+      'schedule_type',
+      'days',
+      'daily_appears',
+      'daily_due',
+      'interval',
+      'week_offset',
+      'weekly_appears_day',
+      'weekly_appears_time',
+      'weekly_due_day',
+      'weekly_due_time',
+      'assignment_type',
+      'member_id',
+      'member_ids',
+      'assign_start_member',
+    ]);
+    let previewTimer = null;
+    let previewAbort = null;
+    let previewSeq = 0;
+
+    const renderPreview = ({ hidden, rows = [], notice = null }) => {
+      if (!previewSection) return;
+      if (hidden) {
+        previewSection.hidden = true;
+        return;
+      }
+      previewSection.hidden = false;
+      if (previewNoticeEl) {
+        previewNoticeEl.hidden = !notice;
+        previewNoticeEl.textContent = notice || '';
+      }
+      if (previewBody) {
+        const frag = document.createDocumentFragment();
+        for (const row of rows) {
+          const tr = document.createElement('tr');
+          for (const val of [row.date, row.assignee, row.appears, row.due]) {
+            const td = document.createElement('td');
+            td.textContent = val;
+            tr.appendChild(td);
+          }
+          frag.appendChild(tr);
+        }
+        previewBody.replaceChildren(frag);
+      }
+      if (previewTableWrap) {
+        previewTableWrap.hidden = rows.length === 0;
+      }
+      if (previewCountEl) {
+        previewCountEl.textContent =
+          rows.length > 0 ? `${rows.length} occurrence${rows.length === 1 ? '' : 's'}` : '';
+      }
+    };
+
+    const fetchChorePreview = async () => {
+      if (!previewSection) return;
+      const schedVal = schedSelect?.value || 'daily';
+      if (schedVal === 'bonus' || schedVal === 'trigger') {
+        if (previewAbort) previewAbort.abort();
+        previewAbort = null;
+        if (previewTimer) window.clearTimeout(previewTimer);
+        previewTimer = null;
+        renderPreview({ hidden: true });
+        return;
+      }
+
+      const seq = ++previewSeq;
+      if (previewAbort) previewAbort.abort();
+      const controller = new AbortController();
+      previewAbort = controller;
+
+      const params = new URLSearchParams(new FormData(choreForm));
+      const choreId = choreForm.getAttribute('data-chore-id');
+      if (choreId) {
+        params.set('chore_id', choreId);
+      }
+
+      try {
+        const res = await fetch('/admin/chores/preview', {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          },
+          body: params.toString(),
+          signal: controller.signal,
+        });
+        if (seq !== previewSeq) return;
+        if (!res.ok) {
+          if (previewNoticeEl) {
+            previewNoticeEl.hidden = false;
+            previewNoticeEl.textContent = 'Could not refresh preview.';
+          }
+          return;
+        }
+        const data = await res.json();
+        if (seq !== previewSeq) return;
+        renderPreview(data);
+      } catch (err) {
+        if (err?.name === 'AbortError' || seq !== previewSeq) return;
+        if (previewNoticeEl) {
+          previewNoticeEl.hidden = false;
+          previewNoticeEl.textContent = 'Could not refresh preview.';
+        }
+      }
+    };
+
+    const schedulePreviewRefresh = (delayMs = 60) => {
+      if (!previewSection) return;
+      if (previewTimer) window.clearTimeout(previewTimer);
+      previewTimer = null;
+      const schedVal = schedSelect?.value || 'daily';
+      if (schedVal === 'bonus' || schedVal === 'trigger') {
+        if (previewAbort) previewAbort.abort();
+        previewAbort = null;
+        previewSeq += 1;
+        renderPreview({ hidden: true });
+        return;
+      }
+      previewTimer = window.setTimeout(fetchChorePreview, delayMs);
+    };
+
+    if (previewSection) {
+      choreForm.addEventListener('change', (e) => {
+        if (previewFieldNames.has(e.target?.name)) {
+          schedulePreviewRefresh(40);
+        }
+      });
+      choreForm.addEventListener('input', (e) => {
+        const target = e.target;
+        if (
+          previewFieldNames.has(target?.name) &&
+          target.tagName === 'INPUT' &&
+          target.type !== 'checkbox'
+        ) {
+          schedulePreviewRefresh(150);
+        }
+      });
+    }
   }
 
   // 5. Progress Ring (<progress class="ds-ring"> + conic-gradient) & App Badge

@@ -1,0 +1,88 @@
+<%~ include('./nav.eta', it) %>
+
+<section class="page-head">
+  <div>
+    <h1 id="schedule-grid-heading">10-Week Schedule</h1>
+    <p class="muted small"><%= it.rangeLabel %> · Listed on due day (excludes on-demand bonus &amp; trigger chores).</p>
+  </div>
+  <a href="/admin/chores" class="btn btn-secondary btn-sm">Manage Chores</a>
+</section>
+
+<% if (it.columns.length === 0 || it.scheduledChoreCount === 0) { %>
+  <section class="card">
+    <p class="muted">No active scheduled chores yet. Add a daily or weekly chore to see the 10-week overview.</p>
+    <a href="/admin/chores/new" class="btn btn-primary">+ New Chore</a>
+  </section>
+<% } else { %>
+  <section class="card schedule-card">
+    <div tabindex="0" role="region" aria-labelledby="schedule-grid-heading" class="table-wrapper schedule-grid-wrap">
+      <table class="data-table schedule-grid">
+        <thead>
+          <tr>
+            <th scope="col" class="schedule-date-col">Date</th>
+            <% for (const col of it.columns) { %>
+              <th scope="col" class="schedule-member-col">
+                <span class="schedule-member-name"><%= col.emoji ? `${col.emoji} ` : '' %><%= col.label %></span>
+                <span class="schedule-member-total"><%= col.totalCount %> chore<%= col.totalCount === 1 ? '' : 's' %></span>
+              </th>
+            <% } %>
+          </tr>
+        </thead>
+        <tbody>
+          <% for (const week of it.weeks) { %>
+            <tr class="schedule-week-row">
+              <th scope="colgroup" colspan="<%= it.columns.length + 1 %>">
+                <span class="schedule-week-label"><%= week.weekLabel %></span>
+              </th>
+            </tr>
+            <% for (const day of week.days) { %>
+              <tr
+                class="schedule-day-row<%= day.isToday ? ' is-today' : '' %><%= day.isPast ? ' is-past' : '' %><%= day.isWeekend ? ' is-weekend' : '' %><%= day.holidays.length > 0 ? ' is-holiday' : '' %>"
+                data-date="<%= day.dateStr %>"
+              >
+                <th scope="row" class="schedule-date-cell">
+                  <div class="schedule-date-line">
+                    <span class="schedule-day-name"><%= day.dayShort %></span>
+                    <span class="schedule-day-num"><%= day.dateShort %></span>
+                    <% if (day.isToday) { %>
+                      <span class="schedule-today-badge">Today</span>
+                    <% } %>
+                  </div>
+                  <% if (day.holidays.length > 0) { %>
+                    <div class="schedule-holiday-tags">
+                      <% for (const h of day.holidays) { %>
+                        <span class="schedule-holiday-tag<%= h.type === 'chore_pause' ? ' is-pause' : ' is-school' %>">
+                          <%= h.type === 'chore_pause' ? '⏸️' : '🏖️' %> <%= h.label %>
+                        </span>
+                      <% } %>
+                    </div>
+                  <% } %>
+                </th>
+                <% for (const cell of day.cells) { %>
+                  <td class="schedule-cell">
+                    <% if (cell.length > 0) { %>
+                      <ul class="schedule-chore-list">
+                        <% for (const item of cell) { %>
+                          <li class="schedule-chore-item">
+                            <a href="/admin/chores/<%= item.choreId %>/edit" class="schedule-chore-chip">
+                              <span class="schedule-chore-title"><%= item.icon %> <%= item.title %></span>
+                              <% if (item.note) { %>
+                                <span class="schedule-chore-note"><%= item.note %></span>
+                              <% } %>
+                            </a>
+                          </li>
+                        <% } %>
+                      </ul>
+                    <% } else { %>
+                      <span class="schedule-empty" aria-label="No chores">—</span>
+                    <% } %>
+                  </td>
+                <% } %>
+              </tr>
+            <% } %>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  </section>
+<% } %>

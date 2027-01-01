@@ -2,6 +2,9 @@ import { describe, it, expect } from 'vitest';
 import {
   resolveAssignees,
   resolvePreviewAssignees,
+  computeWeeklyWeekOffset,
+  computeAlternateRotationIndex,
+  resolveCurrentTurnMemberId,
   nextRotationIndex,
   prevRotationIndex,
   isMemberEligibleForAssignment,
@@ -154,6 +157,53 @@ describe('assignment domain', () => {
           todayStr: '2026-12-16',
         })
       ).toEqual([[3], [4]]);
+    });
+  });
+
+  describe('rotation picker helpers', () => {
+    it('computeWeeklyWeekOffset round-trips with resolveAssignees across weekIndex and rotaOffset values', () => {
+      const memberIds = [3, 4, 5];
+      for (const weekIndex of [-2, 0, 1, 5]) {
+        for (const rotaOffset of [-1, 0, 1, 2]) {
+          for (const target of memberIds) {
+            const weekOffset = computeWeeklyWeekOffset(memberIds, target, {
+              weekIndex,
+              rotaOffset,
+            });
+            expect(
+              resolveAssignees(
+                { type: 'rotate_weekly', member_ids: memberIds, week_offset: weekOffset },
+                { weekIndex, rotaOffset }
+              )
+            ).toEqual([target]);
+          }
+        }
+      }
+      expect(computeWeeklyWeekOffset([], 3, { weekIndex: 1, rotaOffset: 1 })).toBe(0);
+      expect(computeWeeklyWeekOffset([3, 4], 99, { weekIndex: 1, rotaOffset: 1 })).toBe(0);
+    });
+
+    it('computeAlternateRotationIndex returns member index or 0 fallback', () => {
+      expect(computeAlternateRotationIndex([3, 4, 5], 3)).toBe(0);
+      expect(computeAlternateRotationIndex([3, 4, 5], 4)).toBe(1);
+      expect(computeAlternateRotationIndex([3, 4, 5], 5)).toBe(2);
+      expect(computeAlternateRotationIndex([3, 4], 99)).toBe(0);
+      expect(computeAlternateRotationIndex([], 3)).toBe(0);
+    });
+
+    it('resolveCurrentTurnMemberId handles rotate_weekly, alternate, and non-turn types', () => {
+      expect(
+        resolveCurrentTurnMemberId(
+          { type: 'rotate_weekly', member_ids: [3, 4], week_offset: 1 },
+          { weekIndex: 0, rotaOffset: 0 }
+        )
+      ).toBe(4);
+      expect(
+        resolveCurrentTurnMemberId({ type: 'alternate', member_ids: [3, 4] }, { rotationIndex: 3 })
+      ).toBe(4);
+      expect(resolveCurrentTurnMemberId({ type: 'member', member_id: 3 })).toBeNull();
+      expect(resolveCurrentTurnMemberId({ type: 'each', member_ids: [3, 4] })).toBeNull();
+      expect(resolveCurrentTurnMemberId({ type: 'any_child' })).toBeNull();
     });
   });
 });

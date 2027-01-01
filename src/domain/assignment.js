@@ -184,3 +184,58 @@ export function prevRotationIndex(currentRotationIndex, memberCount) {
   if (memberCount <= 0) return 0;
   return positiveMod(currentRotationIndex - 1, memberCount);
 }
+
+/**
+ * Compute rotate_weekly week_offset so `targetMemberId` is assigned for the given week.
+ *
+ * @param {number[]} memberIds
+ * @param {number} targetMemberId
+ * @param {{ weekIndex?: number, rotaOffset?: number }} [ctx]
+ * @returns {number}
+ */
+export function computeWeeklyWeekOffset(
+  memberIds,
+  targetMemberId,
+  { weekIndex = 0, rotaOffset = 0 } = {}
+) {
+  if (!Array.isArray(memberIds) || memberIds.length === 0) return 0;
+  const targetIdx = memberIds.indexOf(targetMemberId);
+  if (targetIdx === -1) return 0;
+  return positiveMod(targetIdx - weekIndex - rotaOffset, memberIds.length);
+}
+
+/**
+ * Compute alternate rotation_index so `targetMemberId` is up next.
+ *
+ * @param {number[]} memberIds
+ * @param {number} targetMemberId
+ * @returns {number}
+ */
+export function computeAlternateRotationIndex(memberIds, targetMemberId) {
+  if (!Array.isArray(memberIds) || memberIds.length === 0) return 0;
+  const targetIdx = memberIds.indexOf(targetMemberId);
+  return targetIdx === -1 ? 0 : targetIdx;
+}
+
+/**
+ * Resolve the member ID currently scheduled for a turn-based assignment (`rotate_weekly` or `alternate`).
+ *
+ * @param {string | object} assignmentInput
+ * @param {{ weekIndex?: number, rotaOffset?: number, rotationIndex?: number }} [ctx]
+ * @returns {number | null}
+ */
+export function resolveCurrentTurnMemberId(
+  assignmentInput,
+  { weekIndex = 0, rotaOffset = 0, rotationIndex = 0 } = {}
+) {
+  const assignment = parseAssignment(assignmentInput);
+  if (assignment.type === 'rotate_weekly') {
+    return resolveAssignees(assignment, { weekIndex, rotaOffset })[0] ?? null;
+  }
+  if (assignment.type === 'alternate') {
+    return (
+      resolveAssignees(assignment, { rotationIndex, hasOpenAlternateOccurrence: false })[0] ?? null
+    );
+  }
+  return null;
+}

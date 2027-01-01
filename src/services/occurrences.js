@@ -197,6 +197,69 @@ export function deactivateChoreFutureOccurrences(db, clock, choreId) {
 }
 
 /**
+ * Reassign a chore's open occurrences to `newMemberId`, skipping rows where the target
+ * member already has an occurrence for the same period_key (unique constraint).
+ * Must be called inside an existing transaction if atomicity with caller updates is required.
+ *
+ * @param {import('better-sqlite3').Database} db
+ * @param {ReturnType<import('../clock.js').createClock>} clock
+ * @param {number} choreId
+ * @param {number} newMemberId
+ * @param {{ scope?: 'current_week' | 'all' }} [options]
+ * @returns {number}
+ */
+export function reassignChoreOpenOccurrences(
+  db,
+  clock,
+  choreId,
+  newMemberId,
+  { scope = 'current_week' } = {}
+) {
+  let openOccs;
+  if (scope === 'all') {
+    openOccs = db
+      .prepare(
+        `SELECT id, member_id, period_key
+         FROM occurrences
+         WHERE chore_id = ? AND status = 'open'`
+      )
+      .all(choreId);
+  } else {
+    const weekMondayStr = getWeekKey(clock.now(), clock.tz);
+    const weekStartIso = DateTime.fromISO(weekMondayStr, { zone: clock.tz })
+      .startOf('week')
+      .toUTC()
+      .toISO();
+    const weekEndIso = DateTime.fromISO(weekMondayStr, { zone: clock.tz })
+      .endOf('week')
+      .toUTC()
+      .toISO();
+    openOccs = db
+      .prepare(
+        `SELECT id, member_id, period_key
+         FROM occurrences
+         WHERE chore_id = ? AND status = 'open'
+           AND appears_at >= ? AND appears_at <= ?`
+      )
+      .all(choreId, weekStartIso, weekEndIso);
+  }
+
+  const findConflict = db.prepare(
+    'SELECT id FROM occurrences WHERE chore_id = ? AND member_id = ? AND period_key = ?'
+  );
+  const updateMember = db.prepare('UPDATE occurrences SET member_id = ? WHERE id = ?');
+
+  let reassigned = 0;
+  for (const occ of openOccs) {
+    if (occ.member_id === newMemberId) continue;
+    if (findConflict.get(choreId, newMemberId, occ.period_key)) continue;
+    updateMember.run(newMemberId, occ.id);
+    reassigned += 1;
+  }
+  return reassigned;
+}
+
+/**
  * Swap weekly rota: increment rota_offset by 1, reassign this week's open rotate_weekly
  * occurrences, and recompute locks.
  */

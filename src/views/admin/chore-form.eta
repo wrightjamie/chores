@@ -11,7 +11,11 @@
 <% const isSingle = atype === 'member'; %>
 <% const isMulti = atype === 'each' || atype === 'alternate' || atype === 'rotate_weekly'; %>
 <% const isRotate = atype === 'rotate_weekly'; %>
+<% const isAlternate = atype === 'alternate'; %>
+<% const isTurnBased = isRotate || isAlternate; %>
 <% const isAnyChild = atype === 'any_child'; %>
+<% const selectedIds = c && c.assignment.member_ids ? c.assignment.member_ids : []; %>
+<% const showStartMember = isTurnBased && selectedIds.length >= 2; %>
 <% const intervalVal = c && c.schedule.interval ? Number(c.schedule.interval) : 1; %>
 <% const showWeekOffset = isWeekly && intervalVal > 1; %>
 <% const impacts = c ? c.impacts : ['notify_assignee', 'ha_lock_devices']; %>
@@ -28,7 +32,7 @@
   <div class="alert alert-danger" role="alert">❌ <%= it.errorMsg %></div>
 <% } %>
 
-<form action="<%= action %>" method="post" class="card stack-form" data-chore-form<%= c ? '' : ' data-is-new' %>>
+<form action="<%= action %>" method="post" class="card stack-form" data-chore-form<%= c ? ` data-chore-id="${c.id}"` : ' data-is-new' %>>
   <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
 
   <div class="form-row">
@@ -106,7 +110,7 @@
         </div>
         <div class="field">
           <label for="weekly_appears_time">Appears time</label>
-          <input type="time" id="weekly_appears_time" name="weekly_appears_time" value="<%= c && c.schedule.appears?.time ? c.schedule.appears.time : '00:00' %>">
+          <input type="time" id="weekly_appears_time" name="weekly_appears_time" value="<%= c && c.schedule.appears?.time ? c.schedule.appears.time : '07:00' %>">
         </div>
         <div class="field">
           <label for="weekly_due_day">Due day</label>
@@ -185,7 +189,6 @@
     <div class="field" data-assign-group="multi"<%= isMulti ? '' : ' hidden' %>>
       <span>Members (in order)</span>
       <div class="checkbox-grid">
-        <% const selectedIds = c && c.assignment.member_ids ? c.assignment.member_ids : []; %>
         <% for (const m of it.members) { %>
           <label class="checkbox-row">
             <input type="checkbox" name="member_ids" value="<%= m.id %>" <%= selectedIds.includes(m.id) ? 'checked' : '' %>>
@@ -195,10 +198,25 @@
       </div>
     </div>
 
-    <div class="field" data-assign-group="rotate"<%= isRotate ? '' : ' hidden' %>>
-      <label for="assign_week_offset">Weekly offset</label>
-      <input type="number" id="assign_week_offset" name="assign_week_offset" value="<%= c && c.assignment.week_offset != null ? c.assignment.week_offset : 0 %>">
-      <span class="field-hint">Shifts which member starts first on the weekly rotation.</span>
+    <div class="field" data-assign-group="start"<%= showStartMember ? '' : ' hidden' %>>
+      <label for="assign_start_member" data-assign-start-label><%= isRotate ? 'Assigned this week' : 'Up next' %></label>
+      <select
+        id="assign_start_member"
+        name="assign_start_member"
+        aria-describedby="assign_start_member_hint"
+        data-assign-start-select
+        data-initial-member="<%= it.initialStartMemberId ?? '' %>"
+      >
+        <% const startOptions = selectedIds.length > 0 ? it.members.filter((m) => selectedIds.includes(m.id)) : it.members; %>
+        <% for (const m of startOptions) { %>
+          <option value="<%= m.id %>" <%= it.initialStartMemberId === m.id ? 'selected' : '' %>><%= m.display_name %></option>
+        <% } %>
+      </select>
+      <span id="assign_start_member_hint" class="field-hint" data-assign-start-hint>
+        <%= isRotate
+          ? 'Rotates to the next checked member each Monday.'
+          : 'Takes the current or next turn, then alternates through the checked members.' %>
+      </span>
     </div>
 
     <p class="field-hint" data-assign-group="any_child"<%= isAnyChild ? '' : ' hidden' %>>
@@ -242,6 +260,56 @@
   <button type="submit" class="btn btn-primary btn-lg">Save Chore</button>
 </form>
 
+<section
+  class="card"
+  aria-labelledby="chore-preview-heading"
+  data-chore-preview
+  <%= it.previewHidden ? ' hidden' : '' %>
+>
+  <div class="section-head">
+    <h2 id="chore-preview-heading">Next 4 Weeks Preview</h2>
+    <span class="muted small" data-chore-preview-count>
+      <% if (it.preview && it.preview.length > 0) { %><%= it.preview.length %> occurrence<%= it.preview.length === 1 ? '' : 's' %><% } %>
+    </span>
+  </div>
+  <p
+    class="muted small"
+    data-chore-preview-notice
+    role="status"
+    aria-live="polite"
+    <%= it.previewNotice ? '' : ' hidden' %>
+  ><%= it.previewNotice || '' %></p>
+  <div
+    tabindex="0"
+    role="region"
+    aria-labelledby="chore-preview-heading"
+    class="table-wrapper"
+    data-chore-preview-table-wrap
+    <%= it.preview && it.preview.length > 0 ? '' : ' hidden' %>
+  >
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th scope="col">Date</th>
+          <th scope="col">Assigned to</th>
+          <th scope="col">Appears</th>
+          <th scope="col">Due</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const p of (it.preview || [])) { %>
+          <tr>
+            <td><%= p.date %></td>
+            <td><%= p.assignee %></td>
+            <td><%= p.appears %></td>
+            <td><%= p.due %></td>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+</section>
+
 <% if (c) { %>
   <section class="card danger-zone" aria-labelledby="delete-chore-zone-heading">
     <div>
@@ -262,32 +330,4 @@
       </form>
     </div>
   </dialog>
-<% } %>
-
-<% if (it.preview && it.preview.length > 0) { %>
-  <section class="card" aria-labelledby="chore-preview-heading">
-    <h2 id="chore-preview-heading">Next 4 Weeks Preview</h2>
-    <div tabindex="0" role="region" aria-labelledby="chore-preview-heading" class="table-wrapper">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th scope="col">Date</th>
-            <th scope="col">Assigned to</th>
-            <th scope="col">Appears</th>
-            <th scope="col">Due</th>
-          </tr>
-        </thead>
-        <tbody>
-          <% for (const p of it.preview) { %>
-            <tr>
-              <td><%= p.date %></td>
-              <td><%= p.assignee %></td>
-              <td><%= p.appears %></td>
-              <td><%= p.due %></td>
-            </tr>
-          <% } %>
-        </tbody>
-      </table>
-    </div>
-  </section>
 <% } %>

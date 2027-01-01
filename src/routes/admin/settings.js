@@ -1,4 +1,5 @@
 import { getJsonSetting, getSetting, setSetting } from '../../db/index.js';
+import { isValidBonusExpiryMinutes, parseBonusExpiryMinutes } from '../../domain/bonus.js';
 import {
   isValidBonusPointsPerStar,
   isValidLateMultiplier,
@@ -23,6 +24,9 @@ export function registerAdminSettingsRoutes(app, { db, clock, pushService }) {
     const lateMultiplier = parseLateMultiplier(getSetting(db, 'late_multiplier', '0.5'));
     const bonusPointsPerStar = parseBonusPointsPerStar(
       getSetting(db, 'bonus_points_per_star', '0.1')
+    );
+    const defaultBonusExpiryMinutes = parseBonusExpiryMinutes(
+      getSetting(db, 'default_bonus_expiry_minutes', '120')
     );
 
     const rawMembers = db
@@ -66,6 +70,7 @@ export function registerAdminSettingsRoutes(app, { db, clock, pushService }) {
       rotaOffset,
       lateMultiplier,
       bonusPointsPerStar,
+      defaultBonusExpiryMinutes,
       saved: request.query?.saved === '1',
       errorMsg: request.query?.err ? String(request.query.err) : null,
       pushConfigured: Boolean(pushService?.isConfigured()),
@@ -128,6 +133,15 @@ export function registerAdminSettingsRoutes(app, { db, clock, pushService }) {
         return reply.redirect('/admin/settings?err=Bonus+score+per+star+must+be+between+0+and+5');
       }
 
+      const hasBonusExpiry =
+        b.default_bonus_expiry_minutes !== undefined &&
+        String(b.default_bonus_expiry_minutes).trim() !== '';
+      if (hasBonusExpiry && !isValidBonusExpiryMinutes(b.default_bonus_expiry_minutes)) {
+        return reply.redirect(
+          '/admin/settings?err=Default+bonus+expiry+must+be+between+5+and+1440+minutes'
+        );
+      }
+
       const tx = db.transaction(() => {
         setSetting(db, 'quiet_hours', JSON.stringify({ start: quietStart, end: quietEnd }));
         setSetting(
@@ -149,6 +163,13 @@ export function registerAdminSettingsRoutes(app, { db, clock, pushService }) {
             db,
             'bonus_points_per_star',
             String(parseBonusPointsPerStar(b.bonus_points_per_star))
+          );
+        }
+        if (hasBonusExpiry) {
+          setSetting(
+            db,
+            'default_bonus_expiry_minutes',
+            String(parseBonusExpiryMinutes(b.default_bonus_expiry_minutes))
           );
         }
 

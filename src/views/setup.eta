@@ -111,6 +111,10 @@
         <input type="checkbox" name="seed_dinner_trigger" value="1"<% if (it.starterSets.includeDinnerTrigger) { %> checked<% } %>>
         <span>🍽️ <strong>Dinner trigger</strong> — 2-minute warning + Fill the dishwasher &amp; Clean the table</span>
       </label>
+      <label class="checkbox-row">
+        <input type="checkbox" name="seed_bonus_chores" value="1"<% if (it.starterSets.includeBonusChores) { %> checked<% } %>>
+        <span>✨ <strong>On-demand bonus chores</strong> — Hoover the stairs, wash up pans, wipe counters, tidy hallway, wash car</span>
+      </label>
     </div>
   </section>
 

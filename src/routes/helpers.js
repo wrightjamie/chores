@@ -151,7 +151,7 @@ export function buildMemberSummary(db, clock, member) {
   const lateMultiplier = getLateMultiplier(db);
   const bonusPointsPerStar = getBonusPointsPerStar(db);
   const weeklyScore = getMemberWeeklyScore(db, clock, member.id);
-  const availableBonusOffers = getAvailableBonusOffersForMember(db, member);
+  const availableBonusOffers = getAvailableBonusOffersForMember(db, clock, member);
 
   const allOccs = db
     .prepare(

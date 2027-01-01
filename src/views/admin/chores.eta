@@ -2,46 +2,166 @@
 
 <section class="page-head">
   <h1>Chores</h1>
-  <a href="/admin/chores/new" class="btn btn-primary">+ New Chore</a>
+  <div class="page-head-actions">
+    <a href="/admin/chores/new" class="btn btn-primary">+ New Chore</a>
+    <a href="/admin/chores/new?type=bonus" class="btn btn-secondary">+ New Bonus Chore</a>
+    <% if (it.chores.length > 0) { %>
+      <button type="button" class="btn btn-danger btn-sm" command="show-modal" commandfor="delete-all-chores-dialog">
+        Delete all…
+      </button>
+    <% } %>
+  </div>
 </section>
 
-<div class="card">
-  <table class="data-table">
-    <thead>
-      <tr>
-        <th>Chore</th>
-        <th>Schedule</th>
-        <th>Assignment</th>
-        <th>QC</th>
-        <th>Status</th>
-        <th>Actions</th>
-      </tr>
-    </thead>
-    <tbody>
-      <% for (const c of it.chores) { %>
-        <tr>
-          <td>
-            <%= c.icon %> <strong><%= c.title %></strong>
-            <% if (c.is_bonus) { %>
-              <span class="badge badge-boosted">✨ Bonus (+<%= c.bonusRateText %>★/star)</span>
-            <% } %>
-            <% if (c.description) { %>
-              <div class="muted small">Criteria set</div>
-            <% } %>
-          </td>
-          <td><%= c.schedule.type %></td>
-          <td><%= c.assignment.type %></td>
-          <td><%= c.requires_approval ? '👀 Yes' : 'No' %></td>
-          <td><span class="badge"><%= c.active ? 'Active' : 'Inactive' %></span></td>
-          <td class="actions-cell">
-            <a href="/admin/chores/<%= c.id %>/edit" class="btn btn-secondary btn-sm">Edit</a>
-            <form action="/admin/chores/<%= c.id %>/toggle" method="post" class="inline-form">
-              <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-              <button type="submit" class="btn btn-secondary btn-sm"><%= c.active ? 'Deactivate' : 'Activate' %></button>
-            </form>
-          </td>
-        </tr>
-      <% } %>
-    </tbody>
-  </table>
-</div>
+<% if (it.errorMsg) { %>
+  <div class="alert alert-danger" role="alert">❌ <%= it.errorMsg %></div>
+<% } else if (it.flashMsg === 'deleted') { %>
+  <div class="alert alert-success" role="status">🗑️ Chore deleted.</div>
+<% } else if (it.flashMsg === 'all_deleted') { %>
+  <div class="alert alert-success" role="status">🗑️ All chores deleted. You can add fresh ones below.</div>
+<% } else if (it.flashMsg === 'starter_bonus_added') { %>
+  <div class="alert alert-success" role="status">✨ Starter bonus chores added!</div>
+<% } else if (it.flashMsg === 'bonus_opened') { %>
+  <div class="alert alert-success" role="status">✨ Bonus chore opened and eligible children notified!</div>
+<% } else if (it.flashMsg === 'bonus_opened_held') { %>
+  <div class="alert alert-info" role="status">✨ Bonus chore opened (notifications held during school/quiet hours).</div>
+<% } %>
+
+<section class="card">
+  <div class="section-head">
+    <h2>Scheduled &amp; Trigger Chores (<%= it.regularChores.length %>)</h2>
+  </div>
+  <% if (it.regularChores.length === 0) { %>
+    <p class="muted">No scheduled or trigger chores yet. Click <strong>+ New Chore</strong> to add one.</p>
+  <% } else { %>
+    <div class="table-wrapper">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Chore</th>
+            <th>Schedule</th>
+            <th>Assignment</th>
+            <th>QC</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% for (const c of it.regularChores) { %>
+            <tr>
+              <td>
+                <%= c.icon %> <strong><%= c.title %></strong>
+                <% if (c.description) { %>
+                  <div class="muted small">Criteria set</div>
+                <% } %>
+              </td>
+              <td><%= c.schedule.type %></td>
+              <td><%= c.assignmentLabel %></td>
+              <td><%= c.requires_approval ? '👀 Yes' : 'No' %></td>
+              <td><span class="badge"><%= c.active ? 'Active' : 'Inactive' %></span></td>
+              <td class="actions-cell">
+                <a href="/admin/chores/<%= c.id %>/edit" class="btn btn-secondary btn-sm">Edit</a>
+                <form action="/admin/chores/<%= c.id %>/toggle" method="post" class="inline-form">
+                  <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+                  <button type="submit" class="btn btn-secondary btn-sm"><%= c.active ? 'Deactivate' : 'Activate' %></button>
+                </form>
+                <button type="button" class="btn btn-danger btn-sm" command="show-modal" commandfor="delete-chore-<%= c.id %>">Delete</button>
+              </td>
+            </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</section>
+
+<section class="card bonus-panel">
+  <div class="section-head">
+    <div>
+      <h2>✨ On-Demand Bonus Chores (<%= it.bonusChores.length %>)</h2>
+      <p class="muted small">Trigger anytime from the dashboard or here. Eligible children get a push notification, and offers expire when claimed or after the set time.</p>
+    </div>
+    <form action="/admin/chores/starter-bonus" method="post" class="inline-form">
+      <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+      <button type="submit" class="btn btn-secondary btn-sm">✨ Add starter bonus set</button>
+    </form>
+  </div>
+  <% if (it.bonusChores.length === 0) { %>
+    <p class="muted">No on-demand bonus chores yet. Click <strong>+ New Bonus Chore</strong> or <strong>✨ Add starter bonus set</strong> (includes “Hoover the stairs”).</p>
+  <% } else { %>
+    <div class="table-wrapper">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Chore</th>
+            <th>Eligible</th>
+            <th>Default Expiry</th>
+            <th>QC</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% for (const c of it.bonusChores) { %>
+            <tr>
+              <td>
+                <%= c.icon %> <strong><%= c.title %></strong>
+                <span class="badge badge-boosted">✨ Bonus (+<%= c.bonusRateText %>★/star)</span>
+                <% if (c.description) { %>
+                  <div class="muted small">Criteria set</div>
+                <% } %>
+              </td>
+              <td><%= c.assignmentLabel %></td>
+              <td><%= c.expiryLabel %></td>
+              <td><%= c.requires_approval ? '👀 Yes' : 'No' %></td>
+              <td><span class="badge"><%= c.active ? 'Active' : 'Inactive' %></span></td>
+              <td class="actions-cell">
+                <% if (c.active) { %>
+                  <form action="/admin/bonus/<%= c.id %>/open" method="post" class="inline-form">
+                    <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+                    <input type="hidden" name="return_to" value="/admin/chores">
+                    <button type="submit" class="btn btn-primary btn-sm">Trigger</button>
+                  </form>
+                <% } %>
+                <a href="/admin/chores/<%= c.id %>/edit" class="btn btn-secondary btn-sm">Edit</a>
+                <form action="/admin/chores/<%= c.id %>/toggle" method="post" class="inline-form">
+                  <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+                  <button type="submit" class="btn btn-secondary btn-sm"><%= c.active ? 'Deactivate' : 'Activate' %></button>
+                </form>
+                <button type="button" class="btn btn-danger btn-sm" command="show-modal" commandfor="delete-chore-<%= c.id %>">Delete</button>
+              </td>
+            </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</section>
+
+<% for (const c of it.chores) { %>
+  <dialog id="delete-chore-<%= c.id %>" closedby="any" aria-labelledby="delete-chore-title-<%= c.id %>">
+    <h1 id="delete-chore-title-<%= c.id %>">Delete “<%= c.title %>”?</h1>
+    <p class="muted">This permanently deletes this chore along with its occurrences, history, trigger links, and bonus offers. This cannot be undone.</p>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-secondary" command="close" commandfor="delete-chore-<%= c.id %>" autofocus>Cancel</button>
+      <form action="/admin/chores/<%= c.id %>/delete" method="post" class="inline-form">
+        <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+        <button type="submit" class="btn btn-danger">Delete chore</button>
+      </form>
+    </div>
+  </dialog>
+<% } %>
+
+<% if (it.chores.length > 0) { %>
+  <dialog id="delete-all-chores-dialog" closedby="any" aria-labelledby="delete-all-chores-title">
+    <h1 id="delete-all-chores-title">Delete all <%= it.chores.length %> chores?</h1>
+    <p class="muted">This permanently deletes every scheduled, trigger, and bonus chore along with all occurrences and bonus offers so you can start from scratch. This cannot be undone.</p>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-secondary" command="close" commandfor="delete-all-chores-dialog" autofocus>Cancel</button>
+      <form action="/admin/chores/delete-all" method="post" class="inline-form">
+        <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+        <button type="submit" class="btn btn-danger">Delete all chores</button>
+      </form>
+    </div>
+  </dialog>
+<% } %>

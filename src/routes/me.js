@@ -115,6 +115,7 @@ export function registerMeRoutes(app, { db, clock, pushService, lockSyncFn }) {
       overdue: summary.lockInfo.overdue,
       pendingApproval: summary.waitingCheck.length,
       availableBonusCount: summary.availableBonusOffers.length,
+      availableBonusOfferIds: summary.availableBonusOffers.map((o) => o.id),
       weeklyScore: {
         finalScore: summary.weeklyScore.finalScore,
         finalScoreText: formatScore(summary.weeklyScore.finalScore),

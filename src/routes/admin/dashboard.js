@@ -1,4 +1,5 @@
 import { getSetting } from '../../db/index.js';
+import { formatExpiryDuration, resolveBonusExpiryMinutes } from '../../domain/bonus.js';
 import {
   computeEndDateUntilNextMonday,
   computeHolidayEndDateFromReturnDate,
@@ -15,6 +16,7 @@ import { isValidIsoDate } from '../../domain/validation.js';
 import {
   cancelBonusOffer,
   getActiveBonusOffersForAdmin,
+  getDefaultBonusExpiryMinutes,
   openBonusOffer,
   unclaimBonusOffer,
 } from '../../services/bonus.js';
@@ -131,15 +133,23 @@ function buildAdminDashboardData(db, clock) {
 
   const unratedQueue = getUnratedCompletedOccurrences(db, clock);
 
+  const globalBonusExpiryMinutes = getDefaultBonusExpiryMinutes(db);
+  const globalBonusExpiryLabel = formatExpiryDuration(globalBonusExpiryMinutes);
+
   const bonusChores = db
     .prepare(
       'SELECT * FROM chores WHERE active = 1 AND is_bonus = 1 ORDER BY sort_order ASC, id ASC'
     )
     .all()
-    .map((c) => ({
-      ...c,
-      bonusRateText: formatBonusRate(resolveBonusPointsPerStar(c, bonusPointsPerStar)),
-    }));
+    .map((c) => {
+      const effectiveExpiryMinutes = resolveBonusExpiryMinutes(c, globalBonusExpiryMinutes);
+      return {
+        ...c,
+        bonusRateText: formatBonusRate(resolveBonusPointsPerStar(c, bonusPointsPerStar)),
+        effectiveExpiryMinutes,
+        expiryLabel: formatExpiryDuration(effectiveExpiryMinutes),
+      };
+    });
   const activeBonusOffers = getActiveBonusOffersForAdmin(db, clock);
 
   const triggers = db
@@ -179,6 +189,8 @@ function buildAdminDashboardData(db, clock) {
     unratedQueue,
     bonusChores,
     activeBonusOffers,
+    globalBonusExpiryMinutes,
+    globalBonusExpiryLabel,
     lateMultiplier,
     triggers,
     activeRuns,
@@ -343,15 +355,28 @@ export function registerAdminDashboardRoutes(
     '/admin/bonus/:choreId/open',
     { preHandler: requireParent, preValidation: app.csrfProtection },
     async (request, reply) => {
+      const back = safeReturnTo(request.body?.return_to, '/admin');
+      const sep = back.includes('?') ? '&' : '?';
+      const rawExpiry = request.body?.expiry_minutes;
+      const expiryMinutes =
+        rawExpiry !== undefined && rawExpiry !== null && String(rawExpiry).trim() !== ''
+          ? String(rawExpiry).trim()
+          : null;
       const res = await openBonusOffer(db, clock, {
         choreId: Number(request.params.choreId),
         openedBy: request.member.username,
+        expiryMinutes,
         pushService,
       });
       if (!res.ok) {
-        return reply.redirect(`/admin?err=${encodeURIComponent(res.error)}`);
+        return reply.redirect(`${back}${sep}err=${encodeURIComponent(res.error)}`);
       }
-      return reply.redirect('/admin?msg=bonus_opened');
+      const heldOnly =
+        res.notificationResult &&
+        res.notificationResult.sentMembers === 0 &&
+        res.notificationResult.heldMembers > 0;
+      const msg = heldOnly ? 'bonus_opened_held' : 'bonus_opened';
+      return reply.redirect(`${back}${sep}msg=${msg}`);
     }
   );
 

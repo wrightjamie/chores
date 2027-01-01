@@ -1,4 +1,5 @@
 import { runBackup } from './backup.js';
+import { expireBonusOffers } from './bonus.js';
 import { recomputeAndSyncLocks } from './homeassistant.js';
 import { processDueNotifications } from './notifications.js';
 import {
@@ -25,11 +26,12 @@ export function createScheduler(
   async function executeOnce({ forceReconcile = false } = {}) {
     const nowIso = clock.nowIso();
 
-    // 1. Expire overrides whose expires_at has passed and prune expired sessions
+    // 1. Expire overrides whose expires_at has passed, prune expired sessions, and expire bonus offers
     db.prepare('DELETE FROM overrides WHERE expires_at IS NOT NULL AND expires_at <= ?').run(
       nowIso
     );
     db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowIso);
+    expireBonusOffers(db, clock);
 
     // 2. Apply active holidays
     applyHolidaysToOpenOccurrences(db, clock);

@@ -51,6 +51,7 @@ export function seedStarterChores(
     assignment,
     schedule,
     isBonus = 0,
+    bonusExpiryMinutes = null,
     overdueImpactsJson = impacts,
     sortOrder = 0,
   }) {
@@ -61,8 +62,9 @@ export function seedStarterChores(
         `INSERT INTO chores (
            title, description, icon, assignment_json, schedule_json,
            rotation_index, overdue_impacts_json, requires_approval,
-           pause_on_holiday, pause_on_school_holiday, is_bonus, active, sort_order, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, 0, ?, 0, 1, 0, ?, 1, ?, ?, ?)`
+           pause_on_holiday, pause_on_school_holiday, is_bonus, bonus_expiry_minutes,
+           active, sort_order, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, 0, ?, 0, 1, 0, ?, ?, 1, ?, ?, ?)`
       )
       .run(
         title,
@@ -72,6 +74,7 @@ export function seedStarterChores(
         JSON.stringify(schedule),
         overdueImpactsJson,
         isBonus ? 1 : 0,
+        bonusExpiryMinutes,
         sortOrder,
         nowIso,
         nowIso
@@ -79,157 +82,200 @@ export function seedStarterChores(
     return Number(info.lastInsertRowid);
   }
 
-  if (childIds.length === 0) {
-    return;
-  }
+  if (childIds.length > 0) {
+    const rotatedIds = [...childIds];
+    const reversedIds = childIds.length > 1 ? [...childIds].reverse() : [...childIds];
 
-  const rotatedIds = [...childIds];
-  const reversedIds = childIds.length > 1 ? [...childIds].reverse() : [...childIds];
+    if (includeDaily) {
+      const dailySchedule = {
+        type: 'daily',
+        days: [1, 2, 3, 4, 5],
+        appears: '06:00',
+        due: '07:00',
+      };
 
-  if (includeDaily) {
-    const dailySchedule = {
-      type: 'daily',
-      days: [1, 2, 3, 4, 5],
-      appears: '06:00',
-      due: '07:00',
-    };
-
-    upsertChore({
-      title: 'Empty & fill the dishwasher',
-      description:
-        '5★: Clean items put away neatly, dirty items stacked properly, door closed.\n3★: Mostly done, a few items left out.\n1★: Started but incomplete.',
-      icon: '🍽️',
-      assignment: { type: 'rotate_weekly', member_ids: rotatedIds, week_offset: 0 },
-      schedule: dailySchedule,
-      sortOrder: 10,
-    });
-
-    upsertChore({
-      title: 'Take out the recycling',
-      description:
-        '5★: All recycling sorted, emptied into the right outside bin, and box returned.\n3★: Emptied but box left out or mixed items.\n1★: Only partially emptied.',
-      icon: '♻️',
-      assignment: {
-        type: 'rotate_weekly',
-        member_ids: rotatedIds,
-        week_offset: childIds.length > 1 ? 1 : 0,
-      },
-      schedule: dailySchedule,
-      sortOrder: 20,
-    });
-  }
-
-  const binSchedule = (interval, weekOffset) => ({
-    type: 'every_n_weeks',
-    interval,
-    week_offset: weekOffset,
-    appears: { day: 1, time: '00:00' },
-    due: { day: 4, time: '19:00' },
-  });
-
-  if (includeHouseholdBins) {
-    const bins = [
-      ['Empty living room bin', 1, 0, rotatedIds, 30],
-      ["Empty parents' bedroom bin", 1, 0, reversedIds, 31],
-      ['Empty downstairs bathroom bin', 2, 0, rotatedIds, 32],
-      ['Empty main bathroom bin', 2, 0, reversedIds, 33],
-      ['Empty ensuite bin', 2, 1, rotatedIds, 34],
-      ["Empty Dad's office bin", 2, 1, reversedIds, 35],
-      ["Empty Mum's office bin", 2, 0, rotatedIds, 36],
-    ];
-
-    for (const [title, interval, offset, pair, sortOrder] of bins) {
       upsertChore({
-        title,
+        title: 'Empty & fill the dishwasher',
         description:
-          '5★: Bin emptied to outside wheelie bin, fresh liner fitted, and bin put back.\n3★: Emptied without a fresh liner.\n1★: Left overflowing or bag left indoors.',
-        icon: '🗑️',
-        assignment: { type: 'alternate', member_ids: pair },
-        schedule: binSchedule(interval, offset),
-        sortOrder,
+          '5★: Clean items put away neatly, dirty items stacked properly, door closed.\n3★: Mostly done, a few items left out.\n1★: Started but incomplete.',
+        icon: '🍽️',
+        assignment: { type: 'rotate_weekly', member_ids: rotatedIds, week_offset: 0 },
+        schedule: dailySchedule,
+        sortOrder: 10,
+      });
+
+      upsertChore({
+        title: 'Take out the recycling',
+        description:
+          '5★: All recycling sorted, emptied into the right outside bin, and box returned.\n3★: Emptied but box left out or mixed items.\n1★: Only partially emptied.',
+        icon: '♻️',
+        assignment: {
+          type: 'rotate_weekly',
+          member_ids: rotatedIds,
+          week_offset: childIds.length > 1 ? 1 : 0,
+        },
+        schedule: dailySchedule,
+        sortOrder: 20,
       });
     }
-  }
 
-  if (includeBedroomBins) {
-    children.forEach((child, idx) => {
-      upsertChore({
-        title: `Empty ${child.display_name}'s bedroom bin`,
-        description:
-          '5★: Emptied to outside bin, new liner fitted, and tidy around the bin.\n3★: Emptied without a new liner.\n1★: Bag left inside or only partially emptied.',
-        icon: '🗑️',
-        assignment: { type: 'member', member_id: child.id },
-        schedule: binSchedule(1, 0),
-        sortOrder: 40 + idx,
-      });
-    });
-  }
-
-  if (includeDinnerTrigger) {
-    const fillDishwasherId = upsertChore({
-      title: 'Fill the dishwasher',
-      description:
-        '5★: All dinner dishes loaded neatly, tablet added if full, sink cleared.\n3★: Most items loaded, a few left on side.\n1★: Partial load only.',
-      icon: '🍽️',
-      assignment: { type: 'rotate_weekly', member_ids: rotatedIds, week_offset: 0 },
-      schedule: { type: 'trigger' },
-      sortOrder: 50,
+    const binSchedule = (interval, weekOffset) => ({
+      type: 'every_n_weeks',
+      interval,
+      week_offset: weekOffset,
+      appears: { day: 1, time: '00:00' },
+      due: { day: 4, time: '19:00' },
     });
 
-    const cleanTableId = upsertChore({
-      title: 'Clean the table',
-      description:
-        '5★: Table cleared, crumbs swept, wiped clean with spray, chairs tucked in.\n3★: Cleared and wiped, crumbs or chairs missed.\n1★: Cleared only.',
-      icon: '🧽',
-      assignment: {
-        type: 'rotate_weekly',
-        member_ids: rotatedIds,
-        week_offset: childIds.length > 1 ? 1 : 0,
-      },
-      schedule: { type: 'trigger' },
-      sortOrder: 51,
-    });
+    if (includeHouseholdBins) {
+      const bins = [
+        ['Empty living room bin', 1, 0, rotatedIds, 30],
+        ["Empty parents' bedroom bin", 1, 0, reversedIds, 31],
+        ['Empty downstairs bathroom bin', 2, 0, rotatedIds, 32],
+        ['Empty main bathroom bin', 2, 0, reversedIds, 33],
+        ['Empty ensuite bin', 2, 1, rotatedIds, 34],
+        ["Empty Dad's office bin", 2, 1, reversedIds, 35],
+        ["Empty Mum's office bin", 2, 0, rotatedIds, 36],
+      ];
 
-    let dinnerTrigger = db.prepare("SELECT id FROM triggers WHERE slug = 'dinner'").get();
-    if (!dinnerTrigger) {
-      const info = db
-        .prepare(
-          `INSERT INTO triggers (
-             slug, name, icon, warning_minutes, warning_title, warning_body,
-             deadline_json, notify_parents, active, sort_order
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, 1)`
-        )
-        .run(
-          'dinner',
-          'Dinner',
-          '🍽️',
-          2,
-          '🍽️ Dinner in 2 minutes!',
-          'Come down now. Devices pause when dinner starts.',
-          JSON.stringify({ mode: 'immediate' })
-        );
-      dinnerTrigger = { id: Number(info.lastInsertRowid) };
+      for (const [title, interval, offset, pair, sortOrder] of bins) {
+        upsertChore({
+          title,
+          description:
+            '5★: Bin emptied to outside wheelie bin, fresh liner fitted, and bin put back.\n3★: Emptied without a fresh liner.\n1★: Left overflowing or bag left indoors.',
+          icon: '🗑️',
+          assignment: { type: 'alternate', member_ids: pair },
+          schedule: binSchedule(interval, offset),
+          sortOrder,
+        });
+      }
     }
 
-    const insertTriggerItem = db.prepare(
-      'INSERT OR IGNORE INTO trigger_items (trigger_id, chore_id, sort_order) VALUES (?, ?, ?)'
-    );
-    insertTriggerItem.run(dinnerTrigger.id, fillDishwasherId, 1);
-    insertTriggerItem.run(dinnerTrigger.id, cleanTableId, 2);
+    if (includeBedroomBins) {
+      children.forEach((child, idx) => {
+        upsertChore({
+          title: `Empty ${child.display_name}'s bedroom bin`,
+          description:
+            '5★: Emptied to outside bin, new liner fitted, and tidy around the bin.\n3★: Emptied without a new liner.\n1★: Bag left inside or only partially emptied.',
+          icon: '🗑️',
+          assignment: { type: 'member', member_id: child.id },
+          schedule: binSchedule(1, 0),
+          sortOrder: 40 + idx,
+        });
+      });
+    }
+
+    if (includeDinnerTrigger) {
+      const fillDishwasherId = upsertChore({
+        title: 'Fill the dishwasher',
+        description:
+          '5★: All dinner dishes loaded neatly, tablet added if full, sink cleared.\n3★: Most items loaded, a few left on side.\n1★: Partial load only.',
+        icon: '🍽️',
+        assignment: { type: 'rotate_weekly', member_ids: rotatedIds, week_offset: 0 },
+        schedule: { type: 'trigger' },
+        sortOrder: 50,
+      });
+
+      const cleanTableId = upsertChore({
+        title: 'Clean the table',
+        description:
+          '5★: Table cleared, crumbs swept, wiped clean with spray, chairs tucked in.\n3★: Cleared and wiped, crumbs or chairs missed.\n1★: Cleared only.',
+        icon: '🧽',
+        assignment: {
+          type: 'rotate_weekly',
+          member_ids: rotatedIds,
+          week_offset: childIds.length > 1 ? 1 : 0,
+        },
+        schedule: { type: 'trigger' },
+        sortOrder: 51,
+      });
+
+      let dinnerTrigger = db.prepare("SELECT id FROM triggers WHERE slug = 'dinner'").get();
+      if (!dinnerTrigger) {
+        const info = db
+          .prepare(
+            `INSERT INTO triggers (
+               slug, name, icon, warning_minutes, warning_title, warning_body,
+               deadline_json, notify_parents, active, sort_order
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, 1)`
+          )
+          .run(
+            'dinner',
+            'Dinner',
+            '🍽️',
+            2,
+            '🍽️ Dinner in 2 minutes!',
+            'Come down now. Devices pause when dinner starts.',
+            JSON.stringify({ mode: 'immediate' })
+          );
+        dinnerTrigger = { id: Number(info.lastInsertRowid) };
+      }
+
+      const insertTriggerItem = db.prepare(
+        'INSERT OR IGNORE INTO trigger_items (trigger_id, chore_id, sort_order) VALUES (?, ?, ?)'
+      );
+      insertTriggerItem.run(dinnerTrigger.id, fillDishwasherId, 1);
+      insertTriggerItem.run(dinnerTrigger.id, cleanTableId, 2);
+    }
   }
 
   if (includeBonusChores) {
-    upsertChore({
-      title: 'Wash up the pans after dinner',
-      description:
-        '5★: All pans washed in hot soapy water, no grease left, dried and put away, sink wiped.\n3★: Washed cleanly and left neatly on the draining rack.\n1★: Needs re-washing or still greasy.',
-      icon: '🍳',
-      assignment: { type: 'any_child' },
-      schedule: { type: 'bonus' },
-      isBonus: 1,
-      overdueImpactsJson: '[]',
-      sortOrder: 90,
-    });
+    const starterBonus = [
+      {
+        title: 'Wash up the pans after dinner',
+        description:
+          '5★: All pans washed in hot soapy water, no grease left, dried and put away, sink wiped.\n3★: Washed cleanly and left neatly on the draining rack.\n1★: Needs re-washing or still greasy.',
+        icon: '🍳',
+        bonusExpiryMinutes: 120,
+        sortOrder: 90,
+      },
+      {
+        title: 'Hoover the stairs',
+        description:
+          '5★: Stairs and landing hoovered thoroughly including edges and corners, hoover put away.\n3★: Mostly hoovered with some edges or corners missed.\n1★: Incomplete or bits left behind.',
+        icon: '🧹',
+        bonusExpiryMinutes: 120,
+        sortOrder: 91,
+      },
+      {
+        title: 'Wipe down the kitchen counters',
+        description:
+          '5★: Items moved, counters wiped clean and dry, crumbs cleared, cloth rinsed.\n3★: Wiped around items with a few crumbs left.\n1★: Only partially wiped.',
+        icon: '🧽',
+        bonusExpiryMinutes: 60,
+        sortOrder: 92,
+      },
+      {
+        title: 'Tidy shoes & coats in the hallway',
+        description:
+          '5★: All shoes paired on the rack, coats hung on pegs, hallway floor clear.\n3★: Mostly tidy with a couple of stray items.\n1★: Still cluttered.',
+        icon: '👟',
+        bonusExpiryMinutes: 60,
+        sortOrder: 93,
+      },
+      {
+        title: 'Wash or vacuum the car',
+        description:
+          '5★: Thorough clean inside or out, mats shaken, rubbish cleared, equipment put away.\n3★: Good tidy with minor spots missed.\n1★: Rushed or incomplete.',
+        icon: '🚗',
+        bonusExpiryMinutes: 240,
+        sortOrder: 94,
+      },
+    ];
+
+    for (const item of starterBonus) {
+      upsertChore({
+        title: item.title,
+        description: item.description,
+        icon: item.icon,
+        assignment: { type: 'any_child' },
+        schedule: { type: 'bonus' },
+        isBonus: 1,
+        bonusExpiryMinutes: item.bonusExpiryMinutes,
+        overdueImpactsJson: '[]',
+        sortOrder: item.sortOrder,
+      });
+    }
   }
 }
 
@@ -411,6 +457,7 @@ export async function completeInitialSetup(
       includeHouseholdBins: Boolean(starterSets.includeHouseholdBins),
       includeBedroomBins: Boolean(starterSets.includeBedroomBins),
       includeDinnerTrigger: Boolean(starterSets.includeDinnerTrigger),
+      includeBonusChores: Boolean(starterSets.includeBonusChores),
     });
 
     db.prepare(

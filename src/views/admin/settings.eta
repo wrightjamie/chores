@@ -60,6 +60,13 @@
         <span class="muted small">Global bonus added per star on optional (bonus) chores unless overridden on the chore itself (e.g. 0.1 means 5★ adds +0.5★).</span>
       </div>
     </div>
+    <div class="form-row">
+      <div class="field">
+        <label for="default_bonus_expiry_minutes">Default bonus offer expiry (minutes, 5–1440)</label>
+        <input type="number" id="default_bonus_expiry_minutes" name="default_bonus_expiry_minutes" min="5" max="1440" step="5" value="<%= it.defaultBonusExpiryMinutes %>">
+        <span class="muted small">How long unclaimed on-demand bonus chores stay open before expiring automatically (default 120 minutes = 2 hours). Can be overridden per chore or when triggering.</span>
+      </div>
+    </div>
   </fieldset>
 
   <button type="submit" class="btn btn-primary">Save Settings</button>

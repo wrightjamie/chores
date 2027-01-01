@@ -7,7 +7,7 @@
   .ds-ring-wrap { --value: <%= pctDone %>; }
 </style>
 
-<section class="me-hero card" data-me-page data-outstanding="<%= remaining %>" data-bonus-count="<%= s.availableBonusOffers.length %>">
+<section class="me-hero card" data-me-page data-outstanding="<%= remaining %>" data-bonus-count="<%= s.availableBonusOffers.length %>" data-bonus-ids="<%= s.availableBonusOffers.map((o) => o.id).join(',') %>">
   <div class="me-hero-top">
     <div class="me-identity">
       <span class="me-avatar" aria-hidden="true"><%= it.member.avatar_emoji %></span>
@@ -118,7 +118,9 @@
               <%= offer.title %>
               <span class="badge badge-boosted">+<%= offer.bonusRateText %>★ per star</span>
             </div>
-            <div class="chore-meta">Available now — first to claim gets it</div>
+            <div class="chore-meta">
+              Available now — first to claim gets it<% if (offer.expiresHuman) { %> · Expires <%= offer.expiresHuman %> (<span data-countdown="<%= offer.secondsUntilExpiry %>"><%= offer.secondsUntilExpiry >= 3600 ? `${Math.ceil(offer.secondsUntilExpiry / 3600)}h` : offer.secondsUntilExpiry >= 60 ? `${Math.ceil(offer.secondsUntilExpiry / 60)}m` : `${offer.secondsUntilExpiry}s` %></span>)<% } %>
+            </div>
             <% if (offer.description) { %>
               <details class="chore-criteria">
                 <summary>Star criteria</summary>

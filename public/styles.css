@@ -658,8 +658,13 @@
     align-items: center;
   }
 
+  #admin-settings-btn,
+  .ds-cog-anchor,
   .ds-cog-btn {
     anchor-name: --admin-settings-cog;
+  }
+
+  .ds-cog-btn {
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
@@ -689,7 +694,6 @@
   }
 
   .ds-popover-menu[popover] {
-    margin: 0;
     padding: 0.35rem;
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
@@ -700,17 +704,21 @@
     list-style: none;
   }
 
-  @supports (position-area: block-end) {
+  @supports (position-area: block-end) and (anchor-name: --a) {
     .ds-popover-menu[popover] {
       position-anchor: --admin-settings-cog;
       position-area: block-end span-inline-start;
-      position-try-fallbacks: flip-block, flip-inline;
+      position-try-fallbacks:
+        flip-block,
+        flip-inline,
+        flip-block flip-inline;
       inset: auto;
+      margin: 0;
       margin-block-start: 0.35rem;
     }
   }
 
-  @supports not (position-area: block-end) {
+  @supports not ((position-area: block-end) and (anchor-name: --a)) {
     .ds-popover-menu[popover] {
       position: fixed;
       inset: auto;
@@ -1717,6 +1725,78 @@
     align-items: center;
     gap: var(--space-2);
     margin-block: var(--space-3);
+  }
+
+  .bonus-panel {
+    border-color: var(--success);
+  }
+
+  .bonus-panel-head,
+  .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: safe center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    margin-block-end: var(--space-3);
+  }
+
+  .bonus-panel-head h2,
+  .section-head h2 {
+    margin: 0;
+    font-size: 1.05rem;
+  }
+
+  .bonus-expiry-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+
+  .bonus-expiry-control select {
+    min-block-size: 36px;
+    padding: 0.25rem 0.6rem;
+    font-size: 0.875rem;
+  }
+
+  .bonus-btn-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .bonus-btn-expiry {
+    color: var(--muted);
+    font-weight: 500;
+    font-size: 0.8rem;
+  }
+
+  .page-head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .danger-zone {
+    border-color: var(--danger);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: safe center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .danger-zone h2 {
+    margin: 0 0 0.2rem;
+    color: var(--danger);
+    font-size: 1rem;
+  }
+
+  .danger-zone p {
+    margin: 0;
   }
 
   /* Chore Criteria Disclosure (Modern Web Guidance: details + ::details-content) */

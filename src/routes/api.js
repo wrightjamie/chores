@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { computeMemberLockState } from '../domain/locks.js';
 import { APP_VERSION } from '../domain/version.js';
 import { verifyApiToken } from '../services/auth.js';
+import { claimBonusOffer } from '../services/bonus.js';
 import { loadLockStateInputs } from '../services/homeassistant.js';
 import { recordTestPushResponse } from '../services/notifications.js';
 import {
@@ -190,6 +191,22 @@ export function registerApiRoutes(app, { db, clock, config, pushService, lockSyn
         return reply.code(res.statusCode).send({ error: res.error });
       }
       return reply.send({ ok: true, occurrence: res.occurrence, score: res.score });
+    }
+  );
+
+  // POST /api/bonus-offers/:id/claim — used by SW notification 🙋 Claim action
+  app.post(
+    '/api/bonus-offers/:id/claim',
+    { preHandler: [requireAuth, verifyOrigin] },
+    async (request, reply) => {
+      const res = claimBonusOffer(db, clock, {
+        offerId: Number(request.params.id),
+        member: request.member,
+      });
+      if (!res.ok) {
+        return reply.code(res.statusCode).send({ error: res.error });
+      }
+      return reply.send({ ok: true, offer: res.offer, occurrence: res.occurrence });
     }
   );
 

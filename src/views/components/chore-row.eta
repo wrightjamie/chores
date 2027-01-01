@@ -40,7 +40,7 @@
           <% } %>
         <% } else { %>
           <% if (isBonus) { %>
-            Bonus chore (+<%= occ.bonusRateText || '0.1' %>★ per star)
+            Bonus chore (+<%= occ.bonusRateText || '0.1' %>★ per star)<% if (occ.dueHuman) { %> · Finish by <%= occ.dueHuman %><% } %>
           <% } else { %>
             Due <%= occ.dueHuman %><%= mode === 'member' && occ.requires_approval ? ' · 👀 Parent check' : '' %>
           <% } %>

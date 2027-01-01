@@ -84,6 +84,7 @@ function parseSetupForm(body = {}) {
     includeHouseholdBins: Boolean(body.seed_household_bins),
     includeBedroomBins: Boolean(body.seed_bedroom_bins),
     includeDinnerTrigger: Boolean(body.seed_dinner_trigger),
+    includeBonusChores: Boolean(body.seed_bonus_chores),
   };
 
   return { primaryParent, extraMembers, formRows, starterSets };
@@ -108,6 +109,7 @@ export function registerSetupRoutes(app, { db, clock, config, scheduler }) {
         includeHouseholdBins: true,
         includeBedroomBins: true,
         includeDinnerTrigger: true,
+        includeBonusChores: true,
       },
       errorMsg: null,
     });

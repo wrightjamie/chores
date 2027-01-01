@@ -15,6 +15,8 @@
   <div class="alert alert-success">🔄 Weekly rota swapped!</div>
 <% } else if (it.flashMsg === 'bonus_opened') { %>
   <div class="alert alert-success">✨ Bonus chore opened for claiming!</div>
+<% } else if (it.flashMsg === 'bonus_opened_held') { %>
+  <div class="alert alert-info">✨ Bonus chore opened (notifications held during school/quiet hours).</div>
 <% } %>
 
 <% if (it.activeSchool) { %>
@@ -172,7 +174,7 @@
         <span>
           <%= offer.icon %> <strong><%= offer.title %></strong> —
           <% if (offer.status === 'open') { %>
-            Open for claiming (opened <%= offer.openedHuman %>)
+            Open for claiming (opened <%= offer.openedHuman %><% if (offer.expiresHuman) { %> · Expires <%= offer.expiresHuman %>, ~<span data-countdown="<%= offer.secondsUntilExpiry %>"><%= offer.secondsUntilExpiry >= 3600 ? `${Math.ceil(offer.secondsUntilExpiry / 3600)}h` : offer.secondsUntilExpiry >= 60 ? `${Math.ceil(offer.secondsUntilExpiry / 60)}m` : `${offer.secondsUntilExpiry}s` %></span><% } %>)
           <% } else { %>
             Claimed by <%= offer.claimed_by_emoji %> <%= offer.claimed_by_name %> (<%= offer.claimedHuman %>)
           <% } %>
@@ -237,20 +239,49 @@
   </section>
 <% } %>
 
-<% if (it.bonusChores.length > 0) { %>
-  <section class="bonus-bar" aria-label="Bonus chores">
-    <span class="trigger-bar-label">Bonus:</span>
-    <% for (const b of it.bonusChores) { %>
-      <form action="/admin/bonus/<%= b.id %>/open" method="post" class="inline-form">
-        <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
-        <button type="submit" class="btn btn-secondary btn-sm" title="Open bonus chore for claiming (+<%= b.bonusRateText %>★ per star)">
-          <span aria-hidden="true"><%= b.icon %></span>
-          <span><%= b.title %></span>
-        </button>
-      </form>
-    <% } %>
-  </section>
-<% } %>
+<section class="card bonus-panel" aria-labelledby="bonus-panel-heading">
+  <% if (it.bonusChores.length > 0) { %>
+    <form method="post">
+      <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+      <div class="bonus-panel-head">
+        <h2 id="bonus-panel-heading">✨ On-Demand Bonus Chores</h2>
+        <label class="bonus-expiry-control" for="bonus-expiry-override">
+          <span>Expires in</span>
+          <select id="bonus-expiry-override" name="expiry_minutes">
+            <option value="">Chore default</option>
+            <option value="30">30 min</option>
+            <option value="60">1 hour</option>
+            <option value="120">2 hours</option>
+            <option value="240">4 hours</option>
+            <option value="eod">Until tonight</option>
+          </select>
+        </label>
+      </div>
+      <div class="bonus-btn-list">
+        <% for (const b of it.bonusChores) { %>
+          <button
+            type="submit"
+            formaction="/admin/bonus/<%= b.id %>/open"
+            class="btn btn-secondary btn-sm"
+            title="Trigger bonus chore (+<%= b.bonusRateText %>★ per star · default <%= b.expiryLabel %>)"
+          >
+            <span aria-hidden="true"><%= b.icon %></span>
+            <span><%= b.title %></span>
+            <span class="bonus-btn-expiry">(<%= b.expiryLabel %>)</span>
+          </button>
+        <% } %>
+      </div>
+    </form>
+  <% } else { %>
+    <div class="bonus-panel-head">
+      <div>
+        <h2 id="bonus-panel-heading">✨ On-Demand Bonus Chores</h2>
+        <p class="muted small">Create quick bonus tasks (like “Hoover the stairs”) to notify kids on demand.</p>
+      </div>
+      <a href="/admin/chores/new?type=bonus" class="btn btn-secondary btn-sm">+ Add bonus chore</a>
+    </div>
+  <% } %>
+</section>
 
 <section class="dashboard-actions" aria-label="Quick actions">
   <button type="button" class="action-tile <%= it.activeSchool ? 'is-active' : '' %>" data-dialog-open="school-holiday-dialog">

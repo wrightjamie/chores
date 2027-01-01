@@ -442,16 +442,42 @@ export async function notifyBonusOfferOpened(
   db,
   clock,
   pushService,
-  { chore, offerId, eligibleMembers, bonusPointsPerStar = 0.1 }
+  { chore, offerId, eligibleMembers, bonusPointsPerStar = 0.1, expiresAtIso = null }
 ) {
   const { nowDt, quietHours, schoolHours, holidays, tz } = getSuppressionContext(db, clock);
+  let expiryPart = '';
+  if (expiresAtIso) {
+    const expDt = DateTime.fromISO(expiresAtIso, { zone: tz });
+    if (expDt.isValid) {
+      const timeStr =
+        expDt.minute === 0
+          ? expDt.toFormat('ha').toLowerCase()
+          : expDt.toFormat('h:mma').toLowerCase();
+      const label = expDt.hasSame(nowDt, 'day')
+        ? `Today ${timeStr}`
+        : `${expDt.toFormat('ccc d LLL')} ${timeStr}`;
+      expiryPart = `Expires ${label} · `;
+    }
+  }
+  const rateText = formatBonusRate(bonusPointsPerStar);
   const payload = {
-    title: `✨ Bonus chore available: ${chore.title}`,
-    body: `First to claim gets it! Earn +${formatBonusRate(bonusPointsPerStar)}★ per star towards your weekly score.`,
+    title: `${chore.icon || '✨'} Bonus chore: ${chore.title}`,
+    body: expiresAtIso
+      ? `First to claim gets it! ${expiryPart}+${rateText}★ per star.`
+      : `First to claim gets it! Earn +${rateText}★ per star towards your weekly score.`,
     tag: `bonus-offer-${offerId}`,
-    data: { url: '/me' },
-    actions: [{ action: 'open', title: 'Open' }],
+    renotify: true,
+    requireInteraction: true,
+    data: { url: '/me', bonusOfferId: offerId, actionType: 'claim_bonus' },
+    actions: [
+      { action: 'claim_bonus', title: '🙋 Claim' },
+      { action: 'open', title: 'Open' },
+    ],
   };
+
+  let sentMembers = 0;
+  let heldMembers = 0;
+  let sentDevices = 0;
 
   for (const member of eligibleMembers) {
     if (
@@ -465,10 +491,15 @@ export async function notifyBonusOfferOpened(
         tz,
       })
     ) {
+      heldMembers += 1;
       continue;
     }
-    await pushService.sendPushToMember(member.id, payload);
+    const res = await pushService.sendPushToMember(member.id, payload);
+    sentMembers += 1;
+    sentDevices += res?.sent || 0;
   }
+
+  return { sentMembers, heldMembers, sentDevices };
 }
 
 /**

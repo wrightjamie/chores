@@ -1,5 +1,7 @@
-const OFFLINE_CACHE = 'chores-offline-v1';
+const OFFLINE_CACHE = 'chores-offline-v2';
 const OFFLINE_URL = '/offline.html';
+const ICON_URL = '/icons/icon-192.png?v=2';
+const BADGE_URL = '/icons/badge-72.png?v=2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -39,8 +41,8 @@ self.addEventListener('push', (event) => {
   const title = data.title || 'Chores';
   const options = {
     body: data.body || '',
-    icon: '/icons/icon-192.png',
-    badge: '/icons/badge-72.png',
+    icon: ICON_URL,
+    badge: BADGE_URL,
     tag: data.tag || undefined,
     renotify: Boolean(data.renotify),
     requireInteraction: Boolean(data.requireInteraction),
@@ -74,7 +76,8 @@ self.addEventListener('notificationclick', (event) => {
             const isQc = json.occurrence?.status === 'pending_approval';
             return self.registration.showNotification(isQc ? '👀 Sent for check' : '🎉 Done', {
               body: json.occurrence?.title || '',
-              icon: '/icons/icon-192.png',
+              icon: ICON_URL,
+              badge: BADGE_URL,
               tag: `ack-${payloadData.occurrenceId}`,
             });
           }
@@ -99,13 +102,61 @@ self.addEventListener('notificationclick', (event) => {
           }
           if (res.ok) {
             return self.registration.showNotification('✅ Approved', {
-              icon: '/icons/icon-192.png',
+              icon: ICON_URL,
+              badge: BADGE_URL,
               tag: `ack-approve-${payloadData.occurrenceId}`,
             });
           }
           return self.clients.openWindow(payloadData.url || '/admin');
         })
         .catch(() => self.clients.openWindow(payloadData.url || '/admin'))
+    );
+    return;
+  }
+
+  if (action === 'claim_bonus' && payloadData.bonusOfferId) {
+    event.waitUntil(
+      fetch(`/api/bonus-offers/${payloadData.bonusOfferId}/claim`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+        .then(async (res) => {
+          if (res.status === 401) {
+            return self.clients.openWindow('/login');
+          }
+          if (res.ok) {
+            const json = await res.json();
+            return self.registration.showNotification('✨ Bonus chore claimed!', {
+              body: `${json.occurrence?.title || 'Bonus chore'} — tap Done when finished.`,
+              icon: ICON_URL,
+              badge: BADGE_URL,
+              tag: `bonus-offer-${payloadData.bonusOfferId}`,
+              data: {
+                url: '/me',
+                occurrenceId: json.occurrence?.id,
+                actionType: 'done',
+              },
+              actions: [
+                { action: 'done', title: '✅ Done' },
+                { action: 'open', title: 'Open' },
+              ],
+            });
+          }
+          if (res.status === 409) {
+            const json = await res.json().catch(() => ({}));
+            return self.registration.showNotification('Bonus chore unavailable', {
+              body: json.error || 'Already claimed or expired.',
+              icon: ICON_URL,
+              badge: BADGE_URL,
+              tag: `bonus-offer-${payloadData.bonusOfferId}`,
+              data: { url: '/me' },
+            });
+          }
+          return self.clients.openWindow(payloadData.url || '/me');
+        })
+        .catch(() => self.clients.openWindow(payloadData.url || '/me'))
     );
     return;
   }

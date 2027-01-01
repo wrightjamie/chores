@@ -1,6 +1,12 @@
 import { DateTime } from 'luxon';
 import { getSetting } from '../../db/index.js';
 import { parseAssignment } from '../../domain/assignment.js';
+import {
+  formatExpiryDuration,
+  isValidBonusExpiryMinutes,
+  parseBonusExpiryMinutes,
+  resolveBonusExpiryMinutes,
+} from '../../domain/bonus.js';
 import { VALID_OVERDUE_IMPACTS } from '../../domain/locks.js';
 import {
   formatBonusRate,
@@ -10,10 +16,27 @@ import {
 } from '../../domain/ratings.js';
 import { parseSchedule, previewChoreNextWeeks } from '../../domain/schedule.js';
 import { getWeekKey } from '../../domain/weeks.js';
+import { getDefaultBonusExpiryMinutes } from '../../services/bonus.js';
 import { logEvent } from '../../services/events.js';
 import { deactivateChoreFutureOccurrences } from '../../services/occurrences.js';
 import { getBonusPointsPerStar } from '../../services/ratings.js';
+import { seedStarterChores } from '../../services/setup.js';
 import { requireParent } from '../helpers.js';
+
+function formatAssignmentLabel(assignment, memberMap) {
+  if (!assignment) return '';
+  if (assignment.type === 'any_child') return 'Any child';
+  if (assignment.type === 'member') {
+    return memberMap.get(assignment.member_id) || `Member #${assignment.member_id}`;
+  }
+  const names = (assignment.member_ids || []).map((id) => memberMap.get(id) || `#${id}`).join(', ');
+  if (assignment.type === 'each') return names ? `Each: ${names}` : 'Each';
+  if (assignment.type === 'alternate') return names ? `Alternate: ${names}` : 'Alternate';
+  if (assignment.type === 'rotate_weekly') {
+    return names ? `Rotate weekly: ${names}` : 'Rotate weekly';
+  }
+  return assignment.type;
+}
 
 function parseChoreFormBody(body) {
   const title = String(body.title || '').trim();
@@ -80,6 +103,7 @@ function parseChoreFormBody(body) {
   const isBonus = schedule.type === 'bonus' ? 1 : 0;
 
   let bonusPointsPerStar = null;
+  let bonusExpiryMinutes = null;
   if (isBonus) {
     const rawRate = body.bonus_points_per_star;
     if (rawRate !== undefined && rawRate !== null && String(rawRate).trim() !== '') {
@@ -87,6 +111,14 @@ function parseChoreFormBody(body) {
         throw new Error('Bonus score per star must be between 0 and 5');
       }
       bonusPointsPerStar = parseBonusPointsPerStar(rawRate);
+    }
+
+    const rawExpiry = body.bonus_expiry_minutes;
+    if (rawExpiry !== undefined && rawExpiry !== null && String(rawExpiry).trim() !== '') {
+      if (!isValidBonusExpiryMinutes(rawExpiry)) {
+        throw new Error('Bonus expiry must be a whole number of minutes between 5 and 1440');
+      }
+      bonusExpiryMinutes = parseBonusExpiryMinutes(rawExpiry);
     }
   }
 
@@ -120,50 +152,71 @@ function parseChoreFormBody(body) {
     pauseOnSchoolHoliday,
     isBonus,
     bonusPointsPerStar,
+    bonusExpiryMinutes,
     sortOrder,
   };
 }
 
 export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
-  app.get('/admin/chores', { preHandler: requireParent }, async (_request, reply) => {
+  app.get('/admin/chores', { preHandler: requireParent }, async (request, reply) => {
     const chores = db
       .prepare('SELECT * FROM chores ORDER BY active DESC, sort_order ASC, id ASC')
       .all();
     const members = db.prepare('SELECT id, display_name FROM members').all();
     const memberMap = new Map(members.map((m) => [m.id, m.display_name]));
     const globalBonusPointsPerStar = getBonusPointsPerStar(db);
+    const globalBonusExpiryMinutes = getDefaultBonusExpiryMinutes(db);
+    const globalBonusExpiryLabel = formatExpiryDuration(globalBonusExpiryMinutes);
 
     const enriched = chores.map((c) => {
       const assignment = JSON.parse(c.assignment_json);
       const schedule = JSON.parse(c.schedule_json);
       const impacts = JSON.parse(c.overdue_impacts_json);
       const effectiveBonusRate = resolveBonusPointsPerStar(c, globalBonusPointsPerStar);
+      const effectiveExpiryMinutes = resolveBonusExpiryMinutes(c, globalBonusExpiryMinutes);
       return {
         ...c,
         assignment,
+        assignmentLabel: formatAssignmentLabel(assignment, memberMap),
         schedule,
         impacts,
         memberMap,
         bonusRateText: formatBonusRate(effectiveBonusRate),
+        effectiveExpiryMinutes,
+        expiryLabel: formatExpiryDuration(effectiveExpiryMinutes),
       };
     });
+
+    const regularChores = enriched.filter((c) => Number(c.is_bonus) !== 1);
+    const bonusChores = enriched.filter((c) => Number(c.is_bonus) === 1);
 
     return reply.view('admin/chores.eta', {
       title: 'Manage Chores',
       chores: enriched,
+      regularChores,
+      bonusChores,
       memberMap,
       globalBonusPointsPerStar,
+      globalBonusExpiryMinutes,
+      globalBonusExpiryLabel,
+      flashMsg: request.query?.msg ? String(request.query.msg) : null,
+      errorMsg: request.query?.err ? String(request.query.err) : null,
     });
   });
 
-  app.get('/admin/chores/new', { preHandler: requireParent }, async (_request, reply) => {
+  app.get('/admin/chores/new', { preHandler: requireParent }, async (request, reply) => {
     const members = db.prepare('SELECT * FROM members ORDER BY role ASC, sort_order ASC').all();
+    const defaultBonus = request.query?.type === 'bonus';
+    const globalBonusExpiryMinutes = getDefaultBonusExpiryMinutes(db);
     return reply.view('admin/chore-form.eta', {
-      title: 'New Chore',
+      title: defaultBonus ? 'New Bonus Chore' : 'New Chore',
       chore: null,
+      defaultBonus,
       members,
       preview: [],
       globalBonusPointsPerStar: getBonusPointsPerStar(db),
+      globalBonusExpiryMinutes,
+      globalBonusExpiryLabel: formatExpiryDuration(globalBonusExpiryMinutes),
       errorMsg: null,
     });
   });
@@ -174,6 +227,8 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
     async (request, reply) => {
       const members = db.prepare('SELECT * FROM members ORDER BY role ASC, sort_order ASC').all();
       const globalBonusPointsPerStar = getBonusPointsPerStar(db);
+      const globalBonusExpiryMinutes = getDefaultBonusExpiryMinutes(db);
+      const defaultBonus = request.body?.schedule_type === 'bonus';
       try {
         const data = parseChoreFormBody(request.body || {});
         if (!data.title) throw new Error('Title is required');
@@ -184,8 +239,9 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
                title, description, icon, assignment_json, schedule_json,
                overdue_impacts_json, overdue_ha_action, requires_approval,
                reminder_minutes_before, pause_on_holiday, pause_on_school_holiday,
-               is_bonus, bonus_points_per_star, active, sort_order, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+               is_bonus, bonus_points_per_star, bonus_expiry_minutes,
+               active, sort_order, created_at, updated_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
           )
           .run(
             data.title,
@@ -201,6 +257,7 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
             data.pauseOnSchoolHoliday,
             data.isBonus,
             data.bonusPointsPerStar,
+            data.bonusExpiryMinutes,
             data.sortOrder,
             nowIso,
             nowIso
@@ -214,20 +271,64 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
             title: data.title,
             isBonus: data.isBonus,
             bonusPointsPerStar: data.bonusPointsPerStar,
+            bonusExpiryMinutes: data.bonusExpiryMinutes,
           },
         });
         if (scheduler) await scheduler.tick();
         return reply.redirect('/admin/chores');
       } catch (err) {
         return reply.code(400).view('admin/chore-form.eta', {
-          title: 'New Chore',
+          title: defaultBonus ? 'New Bonus Chore' : 'New Chore',
           chore: null,
+          defaultBonus,
           members,
           preview: [],
           globalBonusPointsPerStar,
+          globalBonusExpiryMinutes,
+          globalBonusExpiryLabel: formatExpiryDuration(globalBonusExpiryMinutes),
           errorMsg: err.message,
         });
       }
+    }
+  );
+
+  app.post(
+    '/admin/chores/delete-all',
+    { preHandler: requireParent, preValidation: app.csrfProtection },
+    async (request, reply) => {
+      let count = 0;
+      const tx = db.transaction(() => {
+        count = db.prepare('SELECT COUNT(*) AS cnt FROM chores').get().cnt;
+        db.prepare('DELETE FROM chores').run();
+        logEvent(db, clock, {
+          actor: request.member.username,
+          type: 'chores_deleted_all',
+          data: { count },
+        });
+      });
+      tx();
+      if (scheduler) await scheduler.tick();
+      return reply.redirect('/admin/chores?msg=all_deleted');
+    }
+  );
+
+  app.post(
+    '/admin/chores/starter-bonus',
+    { preHandler: requireParent, preValidation: app.csrfProtection },
+    async (request, reply) => {
+      seedStarterChores(db, clock, {
+        children: [],
+        includeDaily: false,
+        includeHouseholdBins: false,
+        includeBedroomBins: false,
+        includeDinnerTrigger: false,
+        includeBonusChores: true,
+      });
+      logEvent(db, clock, {
+        actor: request.member.username,
+        type: 'starter_bonus_chores_added',
+      });
+      return reply.redirect('/admin/chores?msg=starter_bonus_added');
     }
   );
 
@@ -242,6 +343,7 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
     const startMonday = getWeekKey(clock.now(), clock.tz);
     const anchorMonday = getSetting(db, 'rota_anchor_monday', startMonday);
     const schedule = JSON.parse(chore.schedule_json);
+    const globalBonusExpiryMinutes = getDefaultBonusExpiryMinutes(db);
     const preview = previewChoreNextWeeks(schedule, startMonday, anchorMonday, 4, clock.tz).map(
       (w) => ({
         date: DateTime.fromISO(w.dateStr, { zone: clock.tz }).toFormat('ccc d LLL'),
@@ -258,9 +360,12 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
         schedule,
         impacts: JSON.parse(chore.overdue_impacts_json),
       },
+      defaultBonus: false,
       members,
       preview,
       globalBonusPointsPerStar: getBonusPointsPerStar(db),
+      globalBonusExpiryMinutes,
+      globalBonusExpiryLabel: formatExpiryDuration(globalBonusExpiryMinutes),
       errorMsg: null,
     });
   });
@@ -278,6 +383,7 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
       }
       const members = db.prepare('SELECT * FROM members ORDER BY role ASC, sort_order ASC').all();
       const globalBonusPointsPerStar = getBonusPointsPerStar(db);
+      const globalBonusExpiryMinutes = getDefaultBonusExpiryMinutes(db);
       try {
         const data = parseChoreFormBody(request.body || {});
         if (!data.title) throw new Error('Title is required');
@@ -286,7 +392,8 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
              title = ?, description = ?, icon = ?, assignment_json = ?, schedule_json = ?,
              overdue_impacts_json = ?, overdue_ha_action = ?, requires_approval = ?,
              reminder_minutes_before = ?, pause_on_holiday = ?, pause_on_school_holiday = ?,
-             is_bonus = ?, bonus_points_per_star = ?, sort_order = ?, updated_at = ?
+             is_bonus = ?, bonus_points_per_star = ?, bonus_expiry_minutes = ?,
+             sort_order = ?, updated_at = ?
            WHERE id = ?`
         ).run(
           data.title,
@@ -302,6 +409,7 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
           data.pauseOnSchoolHoliday,
           data.isBonus,
           data.bonusPointsPerStar,
+          data.bonusExpiryMinutes,
           data.sortOrder,
           clock.nowIso(),
           id
@@ -314,6 +422,7 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
             title: data.title,
             isBonus: data.isBonus,
             bonusPointsPerStar: data.bonusPointsPerStar,
+            bonusExpiryMinutes: data.bonusExpiryMinutes,
           },
         });
         if (scheduler) await scheduler.tick();
@@ -327,9 +436,12 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
             schedule: JSON.parse(existing.schedule_json),
             impacts: JSON.parse(existing.overdue_impacts_json),
           },
+          defaultBonus: false,
           members,
           preview: [],
           globalBonusPointsPerStar,
+          globalBonusExpiryMinutes,
+          globalBonusExpiryLabel: formatExpiryDuration(globalBonusExpiryMinutes),
           errorMsg: err.message,
         });
       }
@@ -360,6 +472,29 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
         if (scheduler) await scheduler.tick();
       }
       return reply.redirect('/admin/chores');
+    }
+  );
+
+  app.post(
+    '/admin/chores/:id/delete',
+    { preHandler: requireParent, preValidation: app.csrfProtection },
+    async (request, reply) => {
+      const id = Number(request.params.id);
+      const chore = db.prepare('SELECT * FROM chores WHERE id = ?').get(id);
+      if (!chore) {
+        return reply.redirect('/admin/chores?err=Chore+not+found');
+      }
+      const tx = db.transaction(() => {
+        db.prepare('DELETE FROM chores WHERE id = ?').run(id);
+        logEvent(db, clock, {
+          actor: request.member.username,
+          type: 'chore_deleted',
+          data: { choreId: id, title: chore.title, isBonus: chore.is_bonus },
+        });
+      });
+      tx();
+      if (scheduler) await scheduler.tick();
+      return reply.redirect('/admin/chores?msg=deleted');
     }
   );
 }

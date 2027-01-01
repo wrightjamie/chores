@@ -2,9 +2,11 @@
 
 <% const c = it.chore; %>
 <% const action = c ? `/admin/chores/${c.id}` : '/admin/chores'; %>
+<% const atype = c ? c.assignment.type : (it.defaultBonus ? 'any_child' : 'member'); %>
+<% const stype = c ? c.schedule.type : (it.defaultBonus ? 'bonus' : 'daily'); %>
 
 <section class="page-head">
-  <h1><%= c ? `Edit: ${c.title}` : 'New Chore' %></h1>
+  <h1><%= c ? `Edit: ${c.title}` : (it.defaultBonus ? 'New Bonus Chore' : 'New Chore') %></h1>
   <a href="/admin/chores" class="btn btn-secondary">Back</a>
 </section>
 
@@ -22,7 +24,7 @@
     </div>
     <div class="field field-sm">
       <label for="icon">Icon</label>
-      <input type="text" id="icon" name="icon" value="<%= c ? c.icon : '✅' %>">
+      <input type="text" id="icon" name="icon" value="<%= c ? c.icon : (it.defaultBonus ? '✨' : '✅') %>">
     </div>
   </div>
 
@@ -36,7 +38,6 @@
     <div class="field">
       <label for="assignment_type">Type</label>
       <select id="assignment_type" name="assignment_type" data-toggle-source="assignment">
-        <% const atype = c ? c.assignment.type : 'member'; %>
         <option value="member" <%= atype === 'member' ? 'selected' : '' %>>Single member</option>
         <option value="each" <%= atype === 'each' ? 'selected' : '' %>>Each listed member</option>
         <option value="alternate" <%= atype === 'alternate' ? 'selected' : '' %>>Alternate (turn-based)</option>
@@ -75,7 +76,6 @@
 
   <fieldset>
     <legend>Schedule</legend>
-    <% const stype = c ? c.schedule.type : 'daily'; %>
     <div class="field">
       <label for="schedule_type">Schedule type</label>
       <select id="schedule_type" name="schedule_type" data-toggle-source="schedule">
@@ -86,19 +86,35 @@
       </select>
     </div>
 
-    <div class="field" data-bonus-only>
-      <label for="bonus_points_per_star">Bonus score per star (optional override, 0–5)</label>
-      <input
-        type="number"
-        id="bonus_points_per_star"
-        name="bonus_points_per_star"
-        min="0"
-        max="5"
-        step="0.05"
-        value="<%= c && c.bonus_points_per_star != null ? c.bonus_points_per_star : '' %>"
-        placeholder="Default (<%= it.globalBonusPointsPerStar %>)"
-      >
-      <span class="muted small">Leave blank to use the global default (+<%= it.globalBonusPointsPerStar %>★ per star from Settings).</span>
+    <div class="stack-form" data-bonus-only>
+      <div class="field">
+        <label for="bonus_points_per_star">Bonus score per star (optional override, 0–5)</label>
+        <input
+          type="number"
+          id="bonus_points_per_star"
+          name="bonus_points_per_star"
+          min="0"
+          max="5"
+          step="0.05"
+          value="<%= c && c.bonus_points_per_star != null ? c.bonus_points_per_star : '' %>"
+          placeholder="Default (<%= it.globalBonusPointsPerStar %>)"
+        >
+        <span class="muted small">Leave blank to use the global default (+<%= it.globalBonusPointsPerStar %>★ per star from Settings).</span>
+      </div>
+      <div class="field">
+        <label for="bonus_expiry_minutes">Default offer expiry in minutes (optional, 5–1440)</label>
+        <input
+          type="number"
+          id="bonus_expiry_minutes"
+          name="bonus_expiry_minutes"
+          min="5"
+          max="1440"
+          step="5"
+          value="<%= c && c.bonus_expiry_minutes != null ? c.bonus_expiry_minutes : '' %>"
+          placeholder="Default (<%= it.globalBonusExpiryMinutes %> min / <%= it.globalBonusExpiryLabel %>)"
+        >
+        <span class="muted small">Leave blank to use the global default (<%= it.globalBonusExpiryMinutes %> min / <%= it.globalBonusExpiryLabel %> from Settings). Unclaimed offers expire automatically after this time.</span>
+      </div>
     </div>
 
     <div data-sched-group="daily">
@@ -191,6 +207,28 @@
 
   <button type="submit" class="btn btn-primary btn-lg">Save Chore</button>
 </form>
+
+<% if (c) { %>
+  <section class="card danger-zone" aria-labelledby="delete-chore-zone-heading">
+    <div>
+      <h2 id="delete-chore-zone-heading">Danger Zone</h2>
+      <p class="muted small">Permanently remove this chore and all of its occurrences, trigger links, and bonus offers.</p>
+    </div>
+    <button type="button" class="btn btn-danger btn-sm" command="show-modal" commandfor="delete-this-chore-dialog">Delete Chore</button>
+  </section>
+
+  <dialog id="delete-this-chore-dialog" closedby="any" aria-labelledby="delete-this-chore-title">
+    <h1 id="delete-this-chore-title">Delete “<%= c.title %>”?</h1>
+    <p class="muted">This permanently deletes this chore along with its occurrences, history, trigger links, and bonus offers. This cannot be undone.</p>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-secondary" command="close" commandfor="delete-this-chore-dialog" autofocus>Cancel</button>
+      <form action="/admin/chores/<%= c.id %>/delete" method="post" class="inline-form">
+        <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+        <button type="submit" class="btn btn-danger">Delete chore</button>
+      </form>
+    </div>
+  </dialog>
+<% } %>
 
 <% if (it.preview && it.preview.length > 0) { %>
   <section class="card">

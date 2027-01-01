@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72" width="72" height="72">
+  <!-- Monochrome white house silhouette with punched-out checkmark for Android notification status bar -->
+  <path
+    fill="#ffffff"
+    fill-rule="evenodd"
+    clip-rule="evenodd"
+    d="M36 6 L65 30.5 C66.8 32 65.7 35 63.3 35 L58 35 L58 60 C58 63.3 55.3 66 52 66 L20 66 C16.7 66 14 63.3 14 60 L14 35 L8.7 35 C6.3 35 5.2 32 7 30.5 Z M24.5 41.5 C22.8 43.2 22.8 45.9 24.5 47.6 L31.2 54.3 C32.9 56 35.6 56 37.3 54.3 L50.5 41.1 C52.2 39.4 52.2 36.7 50.5 35 C48.8 33.3 46.1 33.3 44.4 35 L34.25 45.15 L30.6 41.5 C28.9 39.8 26.2 39.8 24.5 41.5 Z"
+  />
+</svg>

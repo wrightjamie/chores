@@ -69,18 +69,30 @@ export function runMigrations(db) {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
+  const pending = files.filter((f) => !applied.has(f));
+  if (pending.length === 0) return;
+
   const insertMigration = db.prepare(
     'INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)'
   );
 
-  for (const file of files) {
-    if (applied.has(file)) continue;
-    const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8');
-    const tx = db.transaction(() => {
-      db.exec(sql);
-      insertMigration.run(file, new Date().toISOString());
-    });
-    tx();
+  db.pragma('foreign_keys = OFF');
+  try {
+    for (const file of pending) {
+      const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8');
+      const tx = db.transaction(() => {
+        db.exec(sql);
+        insertMigration.run(file, new Date().toISOString());
+      });
+      tx();
+    }
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
+
+  const fkErrors = db.pragma('foreign_key_check');
+  if (fkErrors.length > 0) {
+    throw new Error(`Foreign key check failed after migrations: ${JSON.stringify(fkErrors)}`);
   }
 }
 
@@ -101,6 +113,7 @@ export function ensureDefaultSettings(db, { tz = 'Europe/London', now = null } =
     ha_webhook_url: '',
     late_multiplier: '0.5',
     bonus_points_per_star: '0.1',
+    default_bonus_expiry_minutes: '120',
   };
 
   const upsert = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');

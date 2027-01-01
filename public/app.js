@@ -6,12 +6,12 @@
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
 
-  // 2. Native <dialog> open/close + Safari closedby="any" fallback
+  // 2. Native <dialog> open/close + Invoker Commands fallback + Safari closedby="any" fallback
   document.addEventListener('click', (e) => {
     const openBtn = e.target.closest('[data-dialog-open]');
     if (openBtn) {
       const dlg = document.getElementById(openBtn.getAttribute('data-dialog-open'));
-      if (dlg && typeof dlg.showModal === 'function') {
+      if (dlg && typeof dlg.showModal === 'function' && !dlg.open) {
         dlg.showModal();
       }
       return;
@@ -24,6 +24,24 @@
       }
     }
   });
+
+  if (
+    typeof HTMLButtonElement !== 'undefined' &&
+    !('commandForElement' in HTMLButtonElement.prototype)
+  ) {
+    document.addEventListener('click', (e) => {
+      const cmdBtn = e.target.closest('button[command][commandfor]');
+      if (!cmdBtn) return;
+      const target = document.getElementById(cmdBtn.getAttribute('commandfor'));
+      const cmd = cmdBtn.getAttribute('command');
+      if (!target) return;
+      if (cmd === 'show-modal' && typeof target.showModal === 'function' && !target.open) {
+        target.showModal();
+      } else if (cmd === 'close' && typeof target.close === 'function') {
+        target.close('cancel');
+      }
+    });
+  }
 
   if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
     const outside = (e, dialog) => {
@@ -45,20 +63,34 @@
   const settingsMenu = document.getElementById('admin-settings-menu');
   const settingsBtn = document.getElementById('admin-settings-btn');
   if (settingsMenu && settingsBtn) {
+    const supportsAnchor =
+      typeof CSS !== 'undefined' &&
+      typeof CSS.supports === 'function' &&
+      CSS.supports('position-area', 'block-end') &&
+      CSS.supports('anchor-name', '--a');
+
+    const positionSettingsMenu = () => {
+      if (supportsAnchor) return;
+      const btnRect = settingsBtn.getBoundingClientRect();
+      const menuRect = settingsMenu.getBoundingClientRect();
+      const top = Math.min(window.innerHeight - menuRect.height - 8, btnRect.bottom + 6);
+      const left = Math.max(
+        8,
+        Math.min(btnRect.right - menuRect.width, window.innerWidth - menuRect.width - 8)
+      );
+      settingsMenu.style.top = `${top}px`;
+      settingsMenu.style.left = `${left}px`;
+    };
+
     settingsMenu.addEventListener('toggle', (e) => {
       const isOpen = e.newState === 'open';
       settingsBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      if (isOpen) positionSettingsMenu();
+    });
 
-      if (isOpen && !CSS.supports('position-area', 'block-end')) {
-        const btnRect = settingsBtn.getBoundingClientRect();
-        const menuRect = settingsMenu.getBoundingClientRect();
-        const top = Math.min(window.innerHeight - menuRect.height - 8, btnRect.bottom + 6);
-        const left = Math.max(
-          8,
-          Math.min(btnRect.right - menuRect.width, window.innerWidth - menuRect.width - 8)
-        );
-        settingsMenu.style.top = `${top}px`;
-        settingsMenu.style.left = `${left}px`;
+    window.addEventListener('resize', () => {
+      if (!supportsAnchor && settingsMenu.matches?.(':popover-open')) {
+        positionSettingsMenu();
       }
     });
   }
@@ -203,7 +235,33 @@
     }
   };
 
-  const initialBonusCount = Number(meHero?.getAttribute('data-bonus-count') || 0);
+  const initialBonusIds = meHero?.getAttribute('data-bonus-ids') || '';
+
+  const dismissStaleBonusNotifications = (activeIdsStr) => {
+    if (!('serviceWorker' in navigator)) return;
+    const activeIds = new Set(
+      String(activeIdsStr || '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean)
+    );
+    navigator.serviceWorker.ready
+      .then((reg) => reg.getNotifications?.())
+      .then((notifications) => {
+        if (!notifications) return;
+        for (const n of notifications) {
+          const match = /^bonus-offer-(\d+)$/.exec(n.tag || '');
+          if (match && !activeIds.has(match[1])) {
+            n.close();
+          }
+        }
+      })
+      .catch(() => {});
+  };
+
+  if (meHero) {
+    dismissStaleBonusNotifications(initialBonusIds);
+  }
 
   const syncMeSummary = async () => {
     try {
@@ -230,9 +288,13 @@
           meterEl.style.setProperty('--control-value', mv);
         }
       }
+      const nextBonusIds = Array.isArray(data.availableBonusOfferIds)
+        ? data.availableBonusOfferIds.join(',')
+        : '';
+      dismissStaleBonusNotifications(nextBonusIds);
       if (
-        typeof data.availableBonusCount === 'number' &&
-        data.availableBonusCount !== initialBonusCount &&
+        Array.isArray(data.availableBonusOfferIds) &&
+        nextBonusIds !== initialBonusIds &&
         !document.querySelector('dialog[open]')
       ) {
         window.location.reload();
@@ -742,23 +804,26 @@
     });
     startPolling();
 
-    if (adminPage) {
-      const countdownEls = document.querySelectorAll('[data-countdown]');
-      if (countdownEls.length > 0) {
-        let triggeredZero = false;
-        setInterval(() => {
-          for (const el of countdownEls) {
-            const current = Number(el.getAttribute('data-countdown') || 0);
-            const next = Math.max(0, current - 1);
-            el.setAttribute('data-countdown', String(next));
-            el.textContent = next >= 60 ? `${Math.ceil(next / 60)}m` : `${next}s`;
-            if (next === 0 && current > 0 && !triggeredZero) {
-              triggeredZero = true;
-              poll();
-            }
+    const countdownEls = document.querySelectorAll('[data-countdown]');
+    if (countdownEls.length > 0) {
+      let triggeredZero = false;
+      setInterval(() => {
+        for (const el of countdownEls) {
+          const current = Number(el.getAttribute('data-countdown') || 0);
+          const next = Math.max(0, current - 1);
+          el.setAttribute('data-countdown', String(next));
+          el.textContent =
+            next >= 3600
+              ? `${Math.ceil(next / 3600)}h`
+              : next >= 60
+                ? `${Math.ceil(next / 60)}m`
+                : `${next}s`;
+          if (next === 0 && current > 0 && !triggeredZero) {
+            triggeredZero = true;
+            poll();
           }
-        }, 1000);
-      }
+        }
+      }, 1000);
     }
   }
 

@@ -26,7 +26,10 @@
           <option value="parent">Parent</option>
         </select>
       </div>
-      <div class="field"><label for="m-pwd">Password (8+ child / 12+ parent)</label><input type="password" id="m-pwd" name="password" required></div>
+      <div class="field">
+        <label for="m-pwd">Password (<span data-member-pwd-hint>optional for child</span>)</label>
+        <input type="password" id="m-pwd" name="password" placeholder="Leave blank for QR/code only">
+      </div>
     </div>
     <div class="form-row">
       <div class="field"><label for="m-ha">HA Key (optional)</label><input type="text" id="m-ha" name="ha_key" placeholder="e.g. son"></div>
@@ -82,6 +85,12 @@
     </form>
 
     <div class="toolbar member-sec-actions">
+      <% if (m.role === 'child') { %>
+        <form action="/admin/members/<%= m.id %>/login-qr" method="post" class="inline-form" data-member-qr-form data-member-name="<%= m.display_name %>">
+          <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+          <button type="submit" class="btn btn-primary btn-sm">Sign-in QR / Code</button>
+        </form>
+      <% } %>
       <form action="/admin/members/<%= m.id %>/password" method="post" class="inline-form">
         <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
         <input type="password" name="password" placeholder="New password" aria-label="New password for <%= m.display_name %>" class="input-sm" required>
@@ -104,3 +113,24 @@
     </div>
   </div>
 <% } %>
+
+<dialog id="member-qr-dialog" class="qr-dialog" closedby="any" aria-labelledby="member-qr-dialog-title">
+  <h1 id="member-qr-dialog-title">Sign-in QR</h1>
+  <div class="alert alert-danger" data-qr-error role="alert" hidden></div>
+  <div class="qr-dialog-body" data-qr-content>
+    <div class="qr-frame">
+      <img data-qr-img alt="" width="220" height="220">
+    </div>
+    <div class="qr-code-wrap">
+      <span class="muted small">Or enter this 6-character code on <code>/login/code</code></span>
+      <p class="qr-code-box" data-qr-code></p>
+    </div>
+    <p class="muted small qr-countdown" data-qr-countdown role="status" aria-live="polite"></p>
+    <p class="muted small"><strong>On iPhone/iPad:</strong> add Chores to the Home Screen first, then open the app and enter the 6-character code.</p>
+  </div>
+  <div class="dialog-actions">
+    <button type="button" class="btn btn-secondary" data-qr-copy>Copy link</button>
+    <button type="button" class="btn btn-secondary" data-qr-regenerate>Generate new code</button>
+    <button type="button" class="btn btn-primary" command="close" commandfor="member-qr-dialog">Close</button>
+  </div>
+</dialog>

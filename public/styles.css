@@ -1355,6 +1355,14 @@
     border-block-end: 1px solid var(--border);
   }
 
+  .data-table td {
+    vertical-align: middle;
+  }
+
+  .chore-actions-col {
+    white-space: nowrap;
+  }
+
   .table-wrapper {
     overflow: auto;
     max-inline-size: 100%;
@@ -2184,6 +2192,84 @@
   .schedule-empty {
     color: var(--muted);
     opacity: 0.55;
+  }
+
+  /* Passwordless QR & 6-Character Code Sign-In */
+  .qr-dialog {
+    inline-size: min(100% - 2rem, 420px);
+    text-align: center;
+  }
+
+  .qr-dialog-body,
+  .qr-fallback-card,
+  .qr-confirm-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-3);
+    text-align: center;
+  }
+
+  .qr-frame {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.75rem;
+    border-radius: var(--radius-md);
+    background: #ffffff;
+    border: 1px solid var(--border);
+  }
+
+  .qr-frame img {
+    display: block;
+    inline-size: 220px;
+    block-size: 220px;
+  }
+
+  .qr-code-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .qr-code-box {
+    margin: 0;
+    padding: 0.45rem 0.9rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 1.75rem;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+  }
+
+  .qr-countdown {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .qr-confirm-avatar {
+    font-size: 3rem;
+    line-height: 1;
+  }
+
+  .code-input {
+    text-align: center;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+  }
+
+  .auth-alt-action {
+    margin-block-start: var(--space-4);
+    padding-block-start: var(--space-3);
+    border-block-start: 1px solid var(--border);
+    display: flex;
+    justify-content: center;
   }
 }
 

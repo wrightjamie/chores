@@ -1203,4 +1203,155 @@
       ratingObserver.observe(el, { attributes: true, attributeFilter: Object.keys(attrProps) });
     }
   }
+
+  // 12. Add Member optional child password & One-Time Sign-In QR / Code Dialog
+  const memberRoleSelect = document.getElementById('m-role');
+  const memberPwdInput = document.getElementById('m-pwd');
+  const memberPwdHint = document.querySelector('[data-member-pwd-hint]');
+  if (memberRoleSelect && memberPwdInput) {
+    const syncMemberPwdRequirement = () => {
+      const isParent = memberRoleSelect.value === 'parent';
+      memberPwdInput.required = isParent;
+      memberPwdInput.placeholder = isParent
+        ? '12+ characters required'
+        : 'Leave blank for QR/code only';
+      if (memberPwdHint) {
+        memberPwdHint.textContent = isParent ? '12+ chars required' : 'optional for child';
+      }
+    };
+    memberRoleSelect.addEventListener('change', syncMemberPwdRequirement);
+    syncMemberPwdRequirement();
+  }
+
+  const qrDialog = document.getElementById('member-qr-dialog');
+  if (qrDialog && typeof qrDialog.showModal === 'function') {
+    const qrTitleEl = document.getElementById('member-qr-dialog-title');
+    const qrErrorEl = qrDialog.querySelector('[data-qr-error]');
+    const qrContentEl = qrDialog.querySelector('[data-qr-content]');
+    const qrImgEl = qrDialog.querySelector('[data-qr-img]');
+    const qrCodeEl = qrDialog.querySelector('[data-qr-code]');
+    const qrCountdownEl = qrDialog.querySelector('[data-qr-countdown]');
+    const qrCopyBtn = qrDialog.querySelector('[data-qr-copy]');
+    const qrRegenBtn = qrDialog.querySelector('[data-qr-regenerate]');
+    let activeQrForm = null;
+    let activeQrUrl = '';
+    let countdownTimer = null;
+    let copyTimer = null;
+
+    const clearCountdown = () => {
+      if (countdownTimer) {
+        window.clearInterval(countdownTimer);
+        countdownTimer = null;
+      }
+    };
+
+    const startCountdown = (expiresAtIso) => {
+      clearCountdown();
+      const targetMs = Date.parse(expiresAtIso);
+      const update = () => {
+        if (!qrCountdownEl || Number.isNaN(targetMs)) return;
+        const remainingSec = Math.max(0, Math.floor((targetMs - Date.now()) / 1000));
+        if (remainingSec <= 0) {
+          qrCountdownEl.textContent = 'Expired — generate a new code.';
+          clearCountdown();
+          return;
+        }
+        const mins = Math.floor(remainingSec / 60);
+        const secs = remainingSec % 60;
+        qrCountdownEl.textContent = `Expires in ${mins}:${String(secs).padStart(2, '0')} · Single use (QR or code)`;
+      };
+      update();
+      countdownTimer = window.setInterval(update, 1000);
+    };
+
+    const requestMemberQr = async (form) => {
+      activeQrForm = form;
+      const memberName = form.getAttribute('data-member-name') || 'child';
+      if (qrTitleEl) qrTitleEl.textContent = `Sign-in QR for ${memberName}`;
+      if (qrErrorEl) {
+        qrErrorEl.hidden = true;
+        qrErrorEl.textContent = '';
+      }
+      if (qrCopyBtn) qrCopyBtn.disabled = true;
+      if (qrRegenBtn) qrRegenBtn.disabled = true;
+
+      try {
+        const params = new URLSearchParams(new FormData(form));
+        const res = await fetch(form.action, {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          },
+          body: params.toString(),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          clearCountdown();
+          if (qrContentEl) qrContentEl.hidden = true;
+          if (qrErrorEl) {
+            qrErrorEl.hidden = false;
+            qrErrorEl.textContent = data.error || 'Could not generate sign-in QR code.';
+          }
+          if (!qrDialog.open) qrDialog.showModal();
+          return;
+        }
+
+        activeQrUrl = data.qrUrl || '';
+        if (qrTitleEl) {
+          qrTitleEl.textContent = `Sign-in QR for ${data.memberEmoji ? `${data.memberEmoji} ` : ''}${data.memberName}`;
+        }
+        if (qrContentEl) qrContentEl.hidden = false;
+        if (qrImgEl) {
+          qrImgEl.src = data.qrDataUrl;
+          qrImgEl.alt = `One-time sign-in QR code for ${data.memberName}`;
+        }
+        if (qrCodeEl) qrCodeEl.textContent = data.code || '';
+        if (qrCopyBtn) {
+          qrCopyBtn.textContent = 'Copy link';
+          qrCopyBtn.disabled = !activeQrUrl;
+        }
+        startCountdown(data.expiresAt);
+        if (!qrDialog.open) qrDialog.showModal();
+      } catch {
+        form.submit();
+      } finally {
+        if (qrRegenBtn) qrRegenBtn.disabled = false;
+      }
+    };
+
+    for (const form of document.querySelectorAll('[data-member-qr-form]')) {
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        requestMemberQr(form);
+      });
+    }
+
+    qrRegenBtn?.addEventListener('click', () => {
+      if (activeQrForm) requestMemberQr(activeQrForm);
+    });
+
+    qrCopyBtn?.addEventListener('click', async () => {
+      if (!activeQrUrl) return;
+      try {
+        await navigator.clipboard.writeText(activeQrUrl);
+        qrCopyBtn.textContent = 'Copied!';
+        if (copyTimer) window.clearTimeout(copyTimer);
+        copyTimer = window.setTimeout(() => {
+          qrCopyBtn.textContent = 'Copy link';
+        }, 2000);
+      } catch {
+        qrCopyBtn.textContent = 'Copy failed';
+      }
+    });
+
+    qrDialog.addEventListener('close', () => {
+      clearCountdown();
+      if (copyTimer) {
+        window.clearTimeout(copyTimer);
+        copyTimer = null;
+      }
+      if (qrCopyBtn) qrCopyBtn.textContent = 'Copy link';
+    });
+  }
 })();

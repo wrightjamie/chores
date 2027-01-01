@@ -1,7 +1,41 @@
-import { authenticate, deleteSession } from '../services/auth.js';
+import {
+  authenticate,
+  deleteSession,
+  inspectOneTimeLoginToken,
+  redeemOneTimeLoginCode,
+  redeemOneTimeLoginToken,
+} from '../services/auth.js';
 import { APP_VERSION } from '../domain/version.js';
 import { logEvent } from '../services/events.js';
 import { hasAnyMembers } from '../services/setup.js';
+
+function getSessionCookieOpts(config, result) {
+  const cookieOpts = {
+    path: '/',
+    httpOnly: true,
+    secure: config.COOKIE_SECURE,
+    sameSite: 'lax',
+  };
+  if (result.persistent && result.ttlSeconds) {
+    cookieOpts.maxAge = result.ttlSeconds;
+  }
+  return cookieOpts;
+}
+
+function setSessionCookie(reply, config, result) {
+  reply.setCookie(
+    config.SESSION_COOKIE_NAME,
+    result.rawToken,
+    getSessionCookieOpts(config, result)
+  );
+}
+
+function replaceExistingSessionIfPresent(db, request, config) {
+  const existingToken = request.cookies?.[config.SESSION_COOKIE_NAME];
+  if (existingToken) {
+    deleteSession(db, existingToken);
+  }
+}
 
 export function registerPublicRoutes(app, { db, clock, config, scheduler }) {
   // GET / — Home screen: grouped children / parents tiles (or redirect if already signed in)
@@ -79,22 +113,122 @@ export function registerPublicRoutes(app, { db, clock, config, scheduler }) {
         });
       }
 
-      const cookieOpts = {
-        path: '/',
-        httpOnly: true,
-        secure: config.COOKIE_SECURE,
-        sameSite: 'lax',
-      };
-      if (result.persistent && result.ttlSeconds) {
-        cookieOpts.maxAge = result.ttlSeconds;
-      }
-      reply.setCookie(config.SESSION_COOKIE_NAME, result.rawToken, cookieOpts);
+      setSessionCookie(reply, config, result);
 
       // Safe local redirect check
       const safeNext =
         typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') ? next : null;
       const dest = safeNext || (result.member.role === 'parent' ? '/admin' : '/me');
       return reply.redirect(dest);
+    }
+  );
+
+  // GET /login/qr/:token — Read-only confirmation page (never consumes on GET)
+  app.get(
+    '/login/qr/:token',
+    {
+      config: {
+        rateLimit: {
+          max: 20,
+          timeWindow: '1 minute',
+        },
+      },
+    },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      reply.header('Referrer-Policy', 'no-referrer');
+      if (!hasAnyMembers(db)) {
+        return reply.redirect('/setup');
+      }
+      const res = inspectOneTimeLoginToken(db, clock, request.params.token);
+      return reply.view('login-qr.eta', {
+        title: 'Quick Sign In',
+        valid: res.ok,
+        targetMember: res.ok ? res.member : null,
+        rawToken: request.params.token,
+        errorMsg: res.ok ? null : res.error,
+      });
+    }
+  );
+
+  // POST /login/qr/:token — Atomically consumes token and starts 90-day child session
+  app.post(
+    '/login/qr/:token',
+    {
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: '1 minute',
+        },
+      },
+      preValidation: app.csrfProtection,
+    },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      reply.header('Referrer-Policy', 'no-referrer');
+      const res = redeemOneTimeLoginToken(db, clock, {
+        rawToken: request.params.token,
+        ip: request.ip,
+        userAgent: request.headers['user-agent'],
+      });
+      if (!res.ok) {
+        return reply.code(410).view('login-qr.eta', {
+          title: 'Quick Sign In',
+          valid: false,
+          targetMember: null,
+          rawToken: '',
+          errorMsg: res.error,
+        });
+      }
+      replaceExistingSessionIfPresent(db, request, config);
+      setSessionCookie(reply, config, res);
+      return reply.redirect('/me');
+    }
+  );
+
+  // GET /login/code — 6-character code sign-in screen (great for iOS Home Screen PWAs)
+  app.get('/login/code', async (request, reply) => {
+    if (!hasAnyMembers(db)) {
+      return reply.redirect('/setup');
+    }
+    if (request.member) {
+      return reply.redirect(request.member.role === 'parent' ? '/admin' : '/me');
+    }
+    return reply.view('login-code.eta', {
+      title: 'Sign in with Code',
+      codeValue: '',
+      errorMsg: null,
+    });
+  });
+
+  // POST /login/code — Atomically consumes 6-character code and starts 90-day child session
+  app.post(
+    '/login/code',
+    {
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: '1 minute',
+        },
+      },
+      preValidation: app.csrfProtection,
+    },
+    async (request, reply) => {
+      const res = redeemOneTimeLoginCode(db, clock, {
+        code: request.body?.code,
+        ip: request.ip,
+        userAgent: request.headers['user-agent'],
+      });
+      if (!res.ok) {
+        return reply.code(401).view('login-code.eta', {
+          title: 'Sign in with Code',
+          codeValue: String(request.body?.code || '').trim(),
+          errorMsg: res.error,
+        });
+      }
+      replaceExistingSessionIfPresent(db, request, config);
+      setSessionCookie(reply, config, res);
+      return reply.redirect('/me');
     }
   );
 

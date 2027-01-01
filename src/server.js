@@ -289,6 +289,7 @@ export async function buildApp({
   registerAdminRoutes(app, {
     db: database,
     clock: effectiveClock,
+    config,
     pushService: push,
     lockSyncFn,
     scheduler,

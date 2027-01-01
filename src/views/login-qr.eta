@@ -1,0 +1,29 @@
+<section class="auth-card card qr-confirm-card">
+  <% if (it.valid && it.targetMember) { %>
+    <div class="qr-confirm-avatar" aria-hidden="true"><%= it.targetMember.avatar_emoji %></div>
+    <h1>Sign in as <%= it.targetMember.display_name %>?</h1>
+    <p class="muted">Tap below to sign this device in for 90 days (renews automatically whenever you open Chores).</p>
+    <% if (it.member && it.member.id !== it.targetMember.id) { %>
+      <div class="alert alert-info" role="status">
+        Currently signed in as <strong><%= it.member.display_name %></strong>. Continuing will switch this device to <strong><%= it.targetMember.display_name %></strong>.
+      </div>
+    <% } %>
+    <form action="/login/qr/<%= encodeURIComponent(it.rawToken) %>" method="post" class="stack-form">
+      <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+      <button type="submit" class="btn btn-primary btn-lg">Sign in as <%= it.targetMember.display_name %></button>
+    </form>
+    <div class="auth-alt-action">
+      <a href="/" class="muted small">Cancel</a>
+    </div>
+  <% } else { %>
+    <h1>Link Expired or Used</h1>
+    <div class="alert alert-danger" role="alert">
+      <span aria-hidden="true">❌</span> <%= it.errorMsg || 'This sign-in link has expired or has already been used.' %>
+    </div>
+    <p class="muted">Ask a parent for a new QR code or 6-character sign-in code in <strong>Settings → Members</strong>.</p>
+    <div class="dialog-actions">
+      <a href="/login/code" class="btn btn-primary">Enter a 6-character code</a>
+      <a href="/login" class="btn btn-secondary">Password sign in</a>
+    </div>
+  <% } %>
+</section>

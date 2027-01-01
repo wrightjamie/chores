@@ -1,0 +1,25 @@
+<%~ include('./nav.eta', it) %>
+
+<section class="page-head">
+  <h1>Sign-in QR for <%= it.memberEmoji %> <%= it.memberName %></h1>
+  <a href="/admin/members" class="btn btn-secondary btn-sm">Back to Members</a>
+</section>
+
+<section class="card qr-fallback-card">
+  <div class="qr-frame">
+    <img src="<%= it.qrDataUrl %>" alt="One-time sign-in QR code for <%= it.memberName %>" width="240" height="240">
+  </div>
+  <div class="qr-code-wrap">
+    <span class="muted small">Or enter this one-time code on <code>/login/code</code></span>
+    <p class="qr-code-box"><%= it.code %></p>
+  </div>
+  <p class="muted small">Expires in <%= it.ttlMinutes %> minutes (<%= it.expiresAtHuman %>). Single use — works for QR scan <strong>or</strong> code entry.</p>
+  <p class="muted small"><strong>On iPhone/iPad:</strong> add Chores to the Home Screen first, then open the app and enter the 6-character code.</p>
+  <div class="dialog-actions">
+    <form action="/admin/members/<%= it.memberId %>/login-qr" method="post" class="inline-form">
+      <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+      <button type="submit" class="btn btn-secondary">Generate new code</button>
+    </form>
+    <a href="/admin/members" class="btn btn-primary">Done</a>
+  </div>
+</section>

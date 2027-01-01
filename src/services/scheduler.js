@@ -31,6 +31,7 @@ export function createScheduler(
       nowIso
     );
     db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowIso);
+    db.prepare('DELETE FROM login_tokens WHERE expires_at <= ?').run(nowIso);
     expireBonusOffers(db, clock);
 
     // 2. Apply active holidays

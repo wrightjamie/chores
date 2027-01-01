@@ -1,5 +1,14 @@
 import crypto from 'node:crypto';
 import { Algorithm, hash as argon2Hash, verify as argon2Verify } from '@node-rs/argon2';
+import {
+  formatLoginCode,
+  isLoginTokenActive,
+  isValidLoginCodeFormat,
+  LOGIN_CODE_ALPHABET,
+  LOGIN_CODE_LENGTH,
+  LOGIN_TOKEN_TTL_MINUTES,
+  normalizeLoginCode,
+} from '../domain/login_tokens.js';
 import { logEvent } from './events.js';
 
 // Precomputed dummy argon2id hash used when username is not found so login timing
@@ -58,6 +67,52 @@ export async function verifyPassword(storedHash, password) {
  */
 export function sha256Hex(raw) {
   return crypto.createHash('sha256').update(raw).digest('hex');
+}
+
+function createMemberSessionInTx(
+  db,
+  clock,
+  member,
+  { keepSignedIn = true, ip = null, userAgent = null, eventType = 'login_success' } = {}
+) {
+  const nowIso = clock.nowIso();
+  const rawToken = crypto.randomBytes(32).toString('base64url');
+  const hashedId = sha256Hex(rawToken);
+  const ttlDays = member.role === 'parent' ? 30 : 90;
+  const expiresAt = keepSignedIn
+    ? clock.nowUtc().plus({ days: ttlDays }).toISO()
+    : clock.nowUtc().plus({ hours: 24 }).toISO();
+
+  db.prepare('UPDATE members SET failed_logins = 0, locked_until = NULL WHERE id = ?').run(
+    member.id
+  );
+
+  db.prepare(
+    `INSERT INTO sessions (id, member_id, created_at, last_seen_at, expires_at, persistent, user_agent, ip)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    hashedId,
+    member.id,
+    nowIso,
+    nowIso,
+    expiresAt,
+    keepSignedIn ? 1 : 0,
+    userAgent ? String(userAgent).slice(0, 255) : null,
+    ip ? String(ip).slice(0, 64) : null
+  );
+
+  logEvent(db, clock, {
+    actor: member.username,
+    type: eventType,
+    memberId: member.id,
+    data: { persistent: Boolean(keepSignedIn), ip },
+  });
+
+  return {
+    rawToken,
+    persistent: Boolean(keepSignedIn),
+    ttlSeconds: keepSignedIn ? ttlDays * 86400 : null,
+  };
 }
 
 /**
@@ -131,37 +186,13 @@ export async function authenticate(
   }
 
   // Success: reset failed_logins & locked_until, create session
-  const rawToken = crypto.randomBytes(32).toString('base64url');
-  const hashedId = sha256Hex(rawToken);
-  const ttlDays = member.role === 'parent' ? 30 : 90;
-  const expiresAt = keepSignedIn
-    ? clock.nowUtc().plus({ days: ttlDays }).toISO()
-    : clock.nowUtc().plus({ hours: 24 }).toISO();
-
+  let sessionResult;
   const successTx = db.transaction(() => {
-    db.prepare('UPDATE members SET failed_logins = 0, locked_until = NULL WHERE id = ?').run(
-      member.id
-    );
-
-    db.prepare(
-      `INSERT INTO sessions (id, member_id, created_at, last_seen_at, expires_at, persistent, user_agent, ip)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      hashedId,
-      member.id,
-      nowIso,
-      nowIso,
-      expiresAt,
-      keepSignedIn ? 1 : 0,
-      userAgent ? String(userAgent).slice(0, 255) : null,
-      ip ? String(ip).slice(0, 64) : null
-    );
-
-    logEvent(db, clock, {
-      actor: member.username,
-      type: 'login_success',
-      memberId: member.id,
-      data: { persistent: Boolean(keepSignedIn), ip },
+    sessionResult = createMemberSessionInTx(db, clock, member, {
+      keepSignedIn,
+      ip,
+      userAgent,
+      eventType: 'login_success',
     });
   });
   successTx();
@@ -169,9 +200,7 @@ export async function authenticate(
   return {
     ok: true,
     member,
-    rawToken,
-    persistent: Boolean(keepSignedIn),
-    ttlSeconds: keepSignedIn ? ttlDays * 86400 : null,
+    ...sessionResult,
   };
 }
 
@@ -254,12 +283,223 @@ export function deleteSession(db, rawToken) {
 }
 
 /**
- * Revoke all sessions for a member.
+ * Revoke all sessions and pending one-time login tokens for a member.
  * @param {import('better-sqlite3').Database} db
  * @param {number} memberId
  */
 export function revokeMemberSessions(db, memberId) {
   db.prepare('DELETE FROM sessions WHERE member_id = ?').run(memberId);
+  db.prepare('DELETE FROM login_tokens WHERE member_id = ? AND used_at IS NULL').run(memberId);
+}
+
+/**
+ * Create a single-use QR + 6-character sign-in token for a child account.
+ * Invalidates any prior unused tokens for that child.
+ * @param {import('better-sqlite3').Database} db
+ * @param {ReturnType<import('../clock.js').createClock>} clock
+ * @param {{ memberId: number, createdByMember?: { id?: number, username?: string }, ttlMinutes?: number }} params
+ */
+export function createOneTimeLoginToken(
+  db,
+  clock,
+  { memberId, createdByMember = null, ttlMinutes = LOGIN_TOKEN_TTL_MINUTES }
+) {
+  const member = db.prepare('SELECT * FROM members WHERE id = ?').get(memberId);
+  if (!member) {
+    return { ok: false, statusCode: 404, error: 'Member not found' };
+  }
+  if (member.role !== 'child') {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: 'One-time QR sign-in is only available for child accounts',
+    };
+  }
+
+  const nowIso = clock.nowIso();
+  const expiresAt = clock.nowUtc().plus({ minutes: ttlMinutes }).toISO();
+  const rawToken = crypto.randomBytes(32).toString('base64url');
+  const codeBytes = crypto.randomBytes(LOGIN_CODE_LENGTH);
+  let rawCode = '';
+  for (let i = 0; i < LOGIN_CODE_LENGTH; i += 1) {
+    rawCode += LOGIN_CODE_ALPHABET[codeBytes[i] % LOGIN_CODE_ALPHABET.length];
+  }
+
+  const tokenHash = sha256Hex(rawToken);
+  const codeHash = sha256Hex(rawCode);
+  let id = null;
+
+  const tx = db.transaction(() => {
+    db.prepare('DELETE FROM login_tokens WHERE member_id = ? AND used_at IS NULL').run(member.id);
+    const info = db
+      .prepare(
+        `INSERT INTO login_tokens (member_id, created_by, token_hash, code_hash, expires_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(member.id, createdByMember?.id ?? null, tokenHash, codeHash, expiresAt, nowIso);
+    id = Number(info.lastInsertRowid);
+
+    logEvent(db, clock, {
+      actor: createdByMember?.username || 'system',
+      type: 'login_token_created',
+      memberId: member.id,
+      data: { loginTokenId: id, expiresAt },
+    });
+  });
+  tx.immediate();
+
+  return {
+    ok: true,
+    id,
+    member,
+    rawToken,
+    rawCode,
+    formattedCode: formatLoginCode(rawCode),
+    expiresAt,
+    ttlMinutes,
+  };
+}
+
+/**
+ * Inspect a one-time QR token without consuming it (safe for GET requests & link previews).
+ * @param {import('better-sqlite3').Database} db
+ * @param {ReturnType<import('../clock.js').createClock>} clock
+ * @param {string | undefined} rawToken
+ */
+export function inspectOneTimeLoginToken(db, clock, rawToken) {
+  if (!rawToken || typeof rawToken !== 'string') {
+    return { ok: false, error: 'This sign-in link has expired or has already been used.' };
+  }
+  const row = db
+    .prepare(
+      `SELECT lt.id AS login_token_id, lt.expires_at, lt.used_at,
+              m.id, m.username, m.display_name, m.avatar_emoji, m.role
+       FROM login_tokens lt
+       JOIN members m ON m.id = lt.member_id
+       WHERE lt.token_hash = ?`
+    )
+    .get(sha256Hex(rawToken));
+
+  if (!isLoginTokenActive(row, clock.nowIso()) || row.role !== 'child') {
+    return { ok: false, error: 'This sign-in link has expired or has already been used.' };
+  }
+
+  return {
+    ok: true,
+    member: {
+      id: row.id,
+      username: row.username,
+      display_name: row.display_name,
+      avatar_emoji: row.avatar_emoji,
+      role: row.role,
+    },
+    expiresAt: row.expires_at,
+  };
+}
+
+/**
+ * Atomically consume a one-time QR token and start a 90-day persistent child session.
+ * @param {import('better-sqlite3').Database} db
+ * @param {ReturnType<import('../clock.js').createClock>} clock
+ * @param {{ rawToken: string | undefined, ip?: string | null, userAgent?: string | null }} params
+ */
+export function redeemOneTimeLoginToken(db, clock, { rawToken, ip = null, userAgent = null }) {
+  if (!rawToken || typeof rawToken !== 'string') {
+    return { ok: false, error: 'This sign-in link has expired or has already been used.' };
+  }
+  const tokenHash = sha256Hex(rawToken);
+  const nowIso = clock.nowIso();
+
+  let result = { ok: false, error: 'This sign-in link has expired or has already been used.' };
+  const tx = db.transaction(() => {
+    const row = db
+      .prepare(
+        `SELECT lt.id AS login_token_id, lt.expires_at, lt.used_at,
+                m.*
+         FROM login_tokens lt
+         JOIN members m ON m.id = lt.member_id
+         WHERE lt.token_hash = ?`
+      )
+      .get(tokenHash);
+
+    if (!isLoginTokenActive(row, nowIso) || row.role !== 'child') {
+      return;
+    }
+
+    const updated = db
+      .prepare(
+        `UPDATE login_tokens
+         SET used_at = ?
+         WHERE id = ? AND used_at IS NULL AND expires_at > ?`
+      )
+      .run(nowIso, row.login_token_id, nowIso);
+    if (updated.changes !== 1) {
+      return;
+    }
+
+    const sessionResult = createMemberSessionInTx(db, clock, row, {
+      keepSignedIn: true,
+      ip,
+      userAgent,
+      eventType: 'login_qr_success',
+    });
+    result = { ok: true, member: row, ...sessionResult };
+  });
+  tx.immediate();
+  return result;
+}
+
+/**
+ * Atomically consume a one-time 6-character sign-in code and start a 90-day persistent child session.
+ * @param {import('better-sqlite3').Database} db
+ * @param {ReturnType<import('../clock.js').createClock>} clock
+ * @param {{ code: string | undefined, ip?: string | null, userAgent?: string | null }} params
+ */
+export function redeemOneTimeLoginCode(db, clock, { code, ip = null, userAgent = null }) {
+  const normalized = normalizeLoginCode(code);
+  if (!isValidLoginCodeFormat(normalized)) {
+    return { ok: false, error: 'Invalid, expired, or already used sign-in code.' };
+  }
+  const codeHash = sha256Hex(normalized);
+  const nowIso = clock.nowIso();
+
+  let result = { ok: false, error: 'Invalid, expired, or already used sign-in code.' };
+  const tx = db.transaction(() => {
+    const row = db
+      .prepare(
+        `SELECT lt.id AS login_token_id, lt.expires_at, lt.used_at,
+                m.*
+         FROM login_tokens lt
+         JOIN members m ON m.id = lt.member_id
+         WHERE lt.code_hash = ?`
+      )
+      .get(codeHash);
+
+    if (!isLoginTokenActive(row, nowIso) || row.role !== 'child') {
+      return;
+    }
+
+    const updated = db
+      .prepare(
+        `UPDATE login_tokens
+         SET used_at = ?
+         WHERE id = ? AND used_at IS NULL AND expires_at > ?`
+      )
+      .run(nowIso, row.login_token_id, nowIso);
+    if (updated.changes !== 1) {
+      return;
+    }
+
+    const sessionResult = createMemberSessionInTx(db, clock, row, {
+      keepSignedIn: true,
+      ip,
+      userAgent,
+      eventType: 'login_code_success',
+    });
+    result = { ok: true, member: row, ...sessionResult };
+  });
+  tx.immediate();
+  return result;
 }
 
 /**

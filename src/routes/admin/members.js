@@ -1,5 +1,9 @@
+import crypto from 'node:crypto';
+import QRCode from 'qrcode';
+import { buildQrLoginUrl } from '../../domain/login_tokens.js';
 import { isSqliteUniqueError, isValidHexColour, USERNAME_REGEX } from '../../domain/validation.js';
 import {
+  createOneTimeLoginToken,
   hashPassword,
   revokeMemberSessions,
   unlockMemberAccount,
@@ -9,7 +13,7 @@ import { logEvent } from '../../services/events.js';
 import { sendTestPush } from '../../services/notifications.js';
 import { buildMemberSummary, formatDueHuman, requireParent } from '../helpers.js';
 
-export function registerAdminMembersRoutes(app, { db, clock, pushService }) {
+export function registerAdminMembersRoutes(app, { db, clock, config, pushService }) {
   // No-JS fallback for member-switcher dropdown
   app.get('/admin/members/chores', { preHandler: requireParent }, async (request, reply) => {
     const memberId = Number(request.query?.member_id);
@@ -107,7 +111,11 @@ export function registerAdminMembersRoutes(app, { db, clock, pushService }) {
         .toLowerCase();
       const displayName = String(b.display_name || '').trim();
       const role = b.role === 'parent' ? 'parent' : 'child';
-      const password = String(b.password || '');
+      const rawPassword = String(b.password || '');
+      const password =
+        role === 'child' && rawPassword === ''
+          ? crypto.randomBytes(18).toString('base64url')
+          : rawPassword;
       const haKey = String(b.ha_key || '').trim() || null;
       const colourRaw = String(b.colour || '').trim();
       const colour = colourRaw || '#3b82f6';
@@ -333,6 +341,58 @@ export function registerAdminMembersRoutes(app, { db, clock, pushService }) {
       return reply.redirect(
         `/admin/members?push_msg=${encodeURIComponent(`Test push sent to ${targetMember.display_name} (${res.sent} device${res.sent === 1 ? '' : 's'})`)}`
       );
+    }
+  );
+
+  app.post(
+    '/admin/members/:id/login-qr',
+    { preHandler: requireParent, preValidation: app.csrfProtection },
+    async (request, reply) => {
+      const id = Number(request.params.id);
+      const wantsJson = String(request.headers.accept || '').includes('application/json');
+      const res = createOneTimeLoginToken(db, clock, {
+        memberId: id,
+        createdByMember: request.member,
+      });
+
+      reply.header('Cache-Control', 'no-store');
+      if (!res.ok) {
+        if (wantsJson) {
+          return reply.code(res.statusCode || 400).send({ ok: false, error: res.error });
+        }
+        return reply.redirect(`/admin/members?err=${encodeURIComponent(res.error)}`);
+      }
+
+      const qrUrl = buildQrLoginUrl(config.PUBLIC_URL, res.rawToken);
+      const svg = await QRCode.toString(qrUrl, {
+        type: 'svg',
+        margin: 2,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#0f172a', light: '#ffffff' },
+      });
+      const qrDataUrl = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+
+      const payload = {
+        ok: true,
+        memberId: res.member.id,
+        memberName: res.member.display_name,
+        memberEmoji: res.member.avatar_emoji,
+        qrDataUrl,
+        qrUrl,
+        code: res.formattedCode,
+        expiresAt: res.expiresAt,
+        ttlMinutes: res.ttlMinutes,
+      };
+
+      if (wantsJson) {
+        return reply.send(payload);
+      }
+
+      return reply.view('admin/member-login-qr.eta', {
+        title: `Sign-in QR — ${res.member.display_name}`,
+        ...payload,
+        expiresAtHuman: formatDueHuman(res.expiresAt, clock.tz, clock.now()),
+      });
     }
   );
 }

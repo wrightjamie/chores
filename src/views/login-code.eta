@@ -1,0 +1,42 @@
+<section class="auth-card card">
+  <h1>Sign in with a Code</h1>
+  <p class="muted small">Enter the 6-character one-time code from a parent’s screen. This device stays signed in automatically.</p>
+
+  <% if (it.errorMsg) { %>
+    <div class="alert alert-danger" role="alert">
+      <span aria-hidden="true">❌</span> <%= it.errorMsg %>
+    </div>
+  <% } %>
+
+  <form action="/login/code" method="post" class="stack-form" novalidate>
+    <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
+
+    <div class="field">
+      <label for="login-code">One-time code</label>
+      <input
+        type="text"
+        id="login-code"
+        name="code"
+        class="code-input"
+        value="<%= it.codeValue || '' %>"
+        placeholder="K7M-4P2"
+        maxlength="12"
+        autocomplete="one-time-code"
+        autocapitalize="characters"
+        autocorrect="off"
+        spellcheck="false"
+        enterkeyhint="go"
+        aria-describedby="login-code-hint"
+        required
+        autofocus
+      >
+      <span id="login-code-hint" class="field-hint">Spaces and dashes are optional (letters &amp; numbers only).</span>
+    </div>
+
+    <button type="submit" class="btn btn-primary btn-lg">Sign in</button>
+  </form>
+
+  <div class="auth-alt-action">
+    <a href="/login" class="btn btn-secondary">Sign in with username &amp; password</a>
+  </div>
+</section>

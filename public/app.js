@@ -100,29 +100,94 @@
   if (choreForm) {
     const assignSelect = choreForm.querySelector('[data-toggle-source="assignment"]');
     const schedSelect = choreForm.querySelector('[data-toggle-source="schedule"]');
+    const intervalInput = choreForm.querySelector('#interval');
+    const weekOffsetInput = choreForm.querySelector('#week_offset');
+    const haWebhookToggle = choreForm.querySelector('[data-ha-webhook-toggle]');
+    let assignmentTouched = !choreForm.hasAttribute('data-is-new');
+
+    const setSectionHidden = (el, shouldHide) => {
+      if (!el) return;
+      el.hidden = shouldHide;
+      el.querySelectorAll('input, select, textarea').forEach((control) => {
+        control.disabled = shouldHide;
+      });
+    };
 
     const syncChoreForm = () => {
-      if (assignSelect) {
-        const val = assignSelect.value;
-        choreForm.querySelector('[data-assign-group="single"]').hidden = val !== 'member';
-        choreForm.querySelector('[data-assign-group="multi"]').hidden =
-          val === 'member' || val === 'any_child';
-        choreForm.querySelector('[data-assign-group="rotate"]').hidden = val !== 'rotate_weekly';
+      const schedVal = schedSelect?.value || 'daily';
+      const isWeekly = schedVal === 'every_n_weeks';
+      const isBonus = schedVal === 'bonus';
+      const isScheduled = schedVal === 'daily' || isWeekly;
+
+      // 1. Outer schedule sections
+      setSectionHidden(choreForm.querySelector('[data-sched-group="daily"]'), schedVal !== 'daily');
+      setSectionHidden(choreForm.querySelector('[data-sched-group="every_n_weeks"]'), !isWeekly);
+      setSectionHidden(
+        choreForm.querySelector('[data-sched-group="trigger"]'),
+        schedVal !== 'trigger'
+      );
+      setSectionHidden(choreForm.querySelector('[data-bonus-only]'), !isBonus);
+      setSectionHidden(choreForm.querySelector('[data-regular-only]'), isBonus);
+
+      // 2. Nested schedule controls
+      const rawInterval = Number(intervalInput?.value || 1);
+      const interval =
+        Number.isFinite(rawInterval) && rawInterval > 0 ? Math.floor(rawInterval) : 1;
+      const showWeekOffset = isWeekly && interval > 1;
+      if (weekOffsetInput) {
+        weekOffsetInput.max = String(Math.max(0, interval - 1));
+        if (interval <= 1) weekOffsetInput.value = '0';
       }
-      if (schedSelect) {
-        const val = schedSelect.value;
-        choreForm.querySelector('[data-sched-group="daily"]').hidden = val !== 'daily';
-        choreForm.querySelector('[data-sched-group="every_n_weeks"]').hidden =
-          val !== 'every_n_weeks';
-        const regularOnly = choreForm.querySelector('[data-regular-only]');
-        if (regularOnly) regularOnly.hidden = val === 'bonus';
-        const bonusOnly = choreForm.querySelector('[data-bonus-only]');
-        if (bonusOnly) bonusOnly.hidden = val !== 'bonus';
+      setSectionHidden(choreForm.querySelector('[data-week-offset-field]'), !showWeekOffset);
+
+      // 3. Nested overdue & reminder controls
+      setSectionHidden(
+        choreForm.querySelector('[data-ha-action-field]'),
+        isBonus || !haWebhookToggle?.checked
+      );
+      setSectionHidden(choreForm.querySelector('[data-scheduled-only]'), isBonus || !isScheduled);
+
+      // 4. Assignment sections
+      if (assignSelect) {
+        const assignVal = assignSelect.value;
+        setSectionHidden(
+          choreForm.querySelector('[data-assign-group="single"]'),
+          assignVal !== 'member'
+        );
+        setSectionHidden(
+          choreForm.querySelector('[data-assign-group="multi"]'),
+          assignVal === 'member' || assignVal === 'any_child'
+        );
+        setSectionHidden(
+          choreForm.querySelector('[data-assign-group="rotate"]'),
+          assignVal !== 'rotate_weekly'
+        );
+        setSectionHidden(
+          choreForm.querySelector('[data-assign-group="any_child"]'),
+          assignVal !== 'any_child'
+        );
       }
     };
 
-    assignSelect?.addEventListener('change', syncChoreForm);
-    schedSelect?.addEventListener('change', syncChoreForm);
+    assignSelect?.addEventListener('change', () => {
+      assignmentTouched = true;
+      syncChoreForm();
+    });
+
+    schedSelect?.addEventListener('change', () => {
+      if (!assignmentTouched && assignSelect) {
+        if (schedSelect.value === 'bonus') {
+          assignSelect.value = 'any_child';
+        } else if (assignSelect.value === 'any_child') {
+          assignSelect.value = 'member';
+        }
+      }
+      syncChoreForm();
+    });
+
+    haWebhookToggle?.addEventListener('change', syncChoreForm);
+    intervalInput?.addEventListener('input', syncChoreForm);
+    intervalInput?.addEventListener('change', syncChoreForm);
     syncChoreForm();
   }
 

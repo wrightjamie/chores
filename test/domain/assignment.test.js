@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   resolveAssignees,
+  resolvePreviewAssignees,
   nextRotationIndex,
   prevRotationIndex,
   isMemberEligibleForAssignment,
@@ -51,5 +52,108 @@ describe('assignment domain', () => {
     expect(resolveAssignees(assignment, { weekIndex: 1, rotaOffset: 0 })).toEqual([4]);
     // Swap weekly rota: rotaOffset += 1 flips week 0 from 3 to 4
     expect(resolveAssignees(assignment, { weekIndex: 0, rotaOffset: 1 })).toEqual([4]);
+  });
+
+  describe('resolvePreviewAssignees', () => {
+    const weeklyWindows = [
+      { periodKey: '2026-12-14', dateStr: '2026-12-14', weekIndex: 0 },
+      { periodKey: '2026-12-21', dateStr: '2026-12-21', weekIndex: 1 },
+      { periodKey: '2026-12-28', dateStr: '2026-12-28', weekIndex: 2 },
+    ];
+
+    it('resolves member, each, and any_child across preview windows', () => {
+      expect(resolvePreviewAssignees({ type: 'member', member_id: 3 }, weeklyWindows)).toEqual([
+        [3],
+        [3],
+        [3],
+      ]);
+      expect(
+        resolvePreviewAssignees({ type: 'each', member_ids: [3, 4, 3] }, weeklyWindows)
+      ).toEqual([
+        [3, 4],
+        [3, 4],
+        [3, 4],
+      ]);
+      expect(resolvePreviewAssignees({ type: 'any_child' }, weeklyWindows)).toEqual([[], [], []]);
+    });
+
+    it('resolves rotate_weekly respecting weekIndex, week_offset, and rotaOffset', () => {
+      const assignment = { type: 'rotate_weekly', member_ids: [3, 4], week_offset: 1 };
+      expect(resolvePreviewAssignees(assignment, weeklyWindows, { rotaOffset: 0 })).toEqual([
+        [4],
+        [3],
+        [4],
+      ]);
+      expect(resolvePreviewAssignees(assignment, weeklyWindows, { rotaOffset: 1 })).toEqual([
+        [3],
+        [4],
+        [3],
+      ]);
+    });
+
+    it('resolves alternate from a fresh rotationIndex', () => {
+      const assignment = { type: 'alternate', member_ids: [3, 4] };
+      expect(resolvePreviewAssignees(assignment, weeklyWindows, { rotationIndex: 0 })).toEqual([
+        [3],
+        [4],
+        [3],
+      ]);
+    });
+
+    it('keeps open alternate occurrence and advances projected next turns', () => {
+      const assignment = { type: 'alternate', member_ids: [3, 4] };
+      const existingByPeriodKey = new Map([['2026-12-14', { member_id: 3, status: 'open' }]]);
+      expect(
+        resolvePreviewAssignees(assignment, weeklyWindows, {
+          rotationIndex: 0,
+          existingByPeriodKey,
+        })
+      ).toEqual([[3], [4], [3]]);
+    });
+
+    it('keeps done alternate occurrence without skipping a turn when rotationIndex already advanced', () => {
+      const assignment = { type: 'alternate', member_ids: [3, 4] };
+      const existingByPeriodKey = new Map([['2026-12-14', { member_id: 3, status: 'done' }]]);
+      expect(
+        resolvePreviewAssignees(assignment, weeklyWindows, {
+          rotationIndex: 1,
+          existingByPeriodKey,
+        })
+      ).toEqual([[3], [4], [3]]);
+    });
+
+    it('advances alternate turn offset when hasPriorOpenAlternate is true', () => {
+      const assignment = { type: 'alternate', member_ids: [3, 4] };
+      expect(
+        resolvePreviewAssignees(assignment, weeklyWindows, {
+          rotationIndex: 0,
+          hasPriorOpenAlternate: true,
+        })
+      ).toEqual([[4], [3], [4]]);
+    });
+
+    it('skips past unscheduled daily alternate slots without shifting future turns, while keeping every_n_weeks Monday windows', () => {
+      const assignment = { type: 'alternate', member_ids: [3, 4] };
+      const mondayToWed = [
+        { periodKey: '2026-12-14', dateStr: '2026-12-14', weekIndex: 0 },
+        { periodKey: '2026-12-15', dateStr: '2026-12-15', weekIndex: 0 },
+        { periodKey: '2026-12-16', dateStr: '2026-12-16', weekIndex: 0 },
+      ];
+      expect(
+        resolvePreviewAssignees(assignment, mondayToWed, {
+          scheduleType: 'daily',
+          rotationIndex: 0,
+          todayStr: '2026-12-16',
+        })
+      ).toEqual([[], [], [3]]);
+
+      expect(
+        resolvePreviewAssignees(assignment, [weeklyWindows[0], weeklyWindows[1]], {
+          scheduleType: 'every_n_weeks',
+          rotationIndex: 0,
+          todayStr: '2026-12-16',
+        })
+      ).toEqual([[3], [4]]);
+    });
   });
 });

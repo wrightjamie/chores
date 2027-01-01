@@ -83,6 +83,67 @@ export function resolveAssignees(
 }
 
 /**
+ * Resolve predicted assignee member IDs for each preview window.
+ *
+ * @param {string | object} assignmentInput
+ * @param {Array<{ periodKey: string, dateStr: string, weekIndex?: number }>} windows
+ * @param {{
+ *   scheduleType?: string | null,
+ *   rotaOffset?: number,
+ *   rotationIndex?: number,
+ *   existingByPeriodKey?: Map<string, { member_id: number, status: string }>,
+ *   hasPriorOpenAlternate?: boolean,
+ *   todayStr?: string | null,
+ * }} [options]
+ * @returns {number[][]}
+ */
+export function resolvePreviewAssignees(
+  assignmentInput,
+  windows,
+  {
+    scheduleType = null,
+    rotaOffset = 0,
+    rotationIndex = 0,
+    existingByPeriodKey = new Map(),
+    hasPriorOpenAlternate = false,
+    todayStr = null,
+  } = {}
+) {
+  const assignment = parseAssignment(assignmentInput);
+  let alternateTurnOffset = hasPriorOpenAlternate ? 1 : 0;
+
+  return windows.map((win) => {
+    switch (assignment.type) {
+      case 'member':
+      case 'each':
+        return resolveAssignees(assignment);
+      case 'rotate_weekly':
+        return resolveAssignees(assignment, { weekIndex: win.weekIndex ?? 0, rotaOffset });
+      case 'any_child':
+        return [];
+      case 'alternate': {
+        const existing = existingByPeriodKey.get(win.periodKey);
+        if (existing) {
+          if (existing.status === 'open' || existing.status === 'pending_approval') {
+            alternateTurnOffset += 1;
+          }
+          return [existing.member_id];
+        }
+        if (scheduleType === 'daily' && todayStr && win.dateStr < todayStr) {
+          return [];
+        }
+        const memberIds = resolveAssignees(assignment, {
+          rotationIndex: rotationIndex + alternateTurnOffset,
+          hasOpenAlternateOccurrence: false,
+        });
+        alternateTurnOffset += 1;
+        return memberIds;
+      }
+    }
+  });
+}
+
+/**
  * Check whether a member is eligible to claim/receive a chore with the given assignment.
  * @param {string | object} assignmentInput
  * @param {{ id: number, role?: string }} member

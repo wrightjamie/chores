@@ -1,6 +1,6 @@
 import { DateTime } from 'luxon';
 import { getSetting } from '../../db/index.js';
-import { parseAssignment } from '../../domain/assignment.js';
+import { parseAssignment, resolvePreviewAssignees } from '../../domain/assignment.js';
 import {
   formatExpiryDuration,
   isValidBonusExpiryMinutes,
@@ -36,6 +36,73 @@ function formatAssignmentLabel(assignment, memberMap) {
     return names ? `Rotate weekly: ${names}` : 'Rotate weekly';
   }
   return assignment.type;
+}
+
+function formatPreviewAssignee(assignment, memberIds, memberMap) {
+  if (assignment?.type === 'any_child') return 'Any child';
+  if (!memberIds || memberIds.length === 0) return '—';
+  return memberIds.map((id) => memberMap.get(id) || `Member #${id}`).join(', ');
+}
+
+function buildChorePreview(db, clock, chore, members) {
+  const schedule = parseSchedule(chore.schedule_json);
+  const assignment = parseAssignment(chore.assignment_json);
+  const nowDt = clock.now();
+  const todayStr = nowDt.toISODate();
+  const startMonday = getWeekKey(nowDt, clock.tz);
+  const anchorMonday = getSetting(db, 'rota_anchor_monday', startMonday);
+  const rotaOffset = Number(getSetting(db, 'rota_offset', '0')) || 0;
+
+  const windows = previewChoreNextWeeks(schedule, startMonday, anchorMonday, 4, clock.tz);
+  if (windows.length === 0) return [];
+
+  const memberMap = new Map(members.map((m) => [m.id, m.display_name]));
+  const existingByPeriodKey = new Map();
+  let hasPriorOpenAlternate = false;
+
+  if (assignment.type === 'alternate') {
+    const windowKeys = new Set(windows.map((w) => w.periodKey));
+    const firstPeriodKey = windows[0].periodKey;
+    const rows = db
+      .prepare(
+        `SELECT period_key, member_id, status
+         FROM occurrences
+         WHERE chore_id = ? AND status != 'cancelled'
+         ORDER BY CASE WHEN status IN ('open', 'pending_approval') THEN 0 ELSE 1 END, id DESC`
+      )
+      .all(chore.id);
+
+    for (const row of rows) {
+      if (windowKeys.has(row.period_key) && !existingByPeriodKey.has(row.period_key)) {
+        existingByPeriodKey.set(row.period_key, {
+          member_id: row.member_id,
+          status: row.status,
+        });
+      }
+      if (
+        (row.status === 'open' || row.status === 'pending_approval') &&
+        row.period_key < firstPeriodKey
+      ) {
+        hasPriorOpenAlternate = true;
+      }
+    }
+  }
+
+  const assigneeSets = resolvePreviewAssignees(assignment, windows, {
+    scheduleType: schedule.type,
+    rotaOffset,
+    rotationIndex: chore.rotation_index ?? 0,
+    existingByPeriodKey,
+    hasPriorOpenAlternate,
+    todayStr,
+  });
+
+  return windows.map((w, idx) => ({
+    date: DateTime.fromISO(w.dateStr, { zone: clock.tz }).toFormat('ccc d LLL'),
+    assignee: formatPreviewAssignee(assignment, assigneeSets[idx], memberMap),
+    appears: w.appearsDt.toFormat('ccc d LLL HH:mm'),
+    due: w.dueDt.toFormat('ccc d LLL HH:mm'),
+  }));
 }
 
 function parseChoreFormBody(body) {
@@ -340,17 +407,9 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
         .view('error.eta', { title: 'Not Found', message: 'Chore not found', statusCode: 404 });
     }
     const members = db.prepare('SELECT * FROM members ORDER BY role ASC, sort_order ASC').all();
-    const startMonday = getWeekKey(clock.now(), clock.tz);
-    const anchorMonday = getSetting(db, 'rota_anchor_monday', startMonday);
     const schedule = JSON.parse(chore.schedule_json);
     const globalBonusExpiryMinutes = getDefaultBonusExpiryMinutes(db);
-    const preview = previewChoreNextWeeks(schedule, startMonday, anchorMonday, 4, clock.tz).map(
-      (w) => ({
-        date: DateTime.fromISO(w.dateStr, { zone: clock.tz }).toFormat('ccc d LLL'),
-        appears: w.appearsDt.toFormat('ccc d LLL HH:mm'),
-        due: w.dueDt.toFormat('ccc d LLL HH:mm'),
-      })
-    );
+    const preview = buildChorePreview(db, clock, chore, members);
 
     return reply.view('admin/chore-form.eta', {
       title: `Edit ${chore.title}`,
@@ -438,7 +497,7 @@ export function registerAdminChoresRoutes(app, { db, clock, scheduler }) {
           },
           defaultBonus: false,
           members,
-          preview: [],
+          preview: buildChorePreview(db, clock, existing, members),
           globalBonusPointsPerStar,
           globalBonusExpiryMinutes,
           globalBonusExpiryLabel: formatExpiryDuration(globalBonusExpiryMinutes),

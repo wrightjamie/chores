@@ -383,4 +383,192 @@ describe('chore deletion, bonus offer expiry, claim API, settings nav fix, and i
       expect(res.headers['content-type']).toContain(expectedType);
     }
   });
+
+  it('renders appropriate hidden attributes on chore forms based on schedule and assignment type', async () => {
+    ctx = await createTestContext();
+    const { cookieHeader: dadCookie } = await ctx.loginAs('dad');
+
+    // 1. Default new chore (daily + single member)
+    const newDailyRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/admin/chores/new',
+      headers: { cookie: dadCookie },
+    });
+    expect(newDailyRes.statusCode).toBe(200);
+    expect(newDailyRes.body).toContain('data-is-new');
+    expect(newDailyRes.body).toMatch(/data-sched-group="daily"(?!\s+hidden)/);
+    expect(newDailyRes.body).toMatch(/data-sched-group="every_n_weeks"\s+hidden/);
+    expect(newDailyRes.body).toMatch(/data-sched-group="trigger"\s+hidden/);
+    expect(newDailyRes.body).toMatch(/data-bonus-only\s+hidden/);
+    expect(newDailyRes.body).toMatch(/data-regular-only(?!\s+hidden)/);
+    expect(newDailyRes.body).toMatch(/data-week-offset-field\s+hidden/);
+    expect(newDailyRes.body).toMatch(/data-ha-action-field\s+hidden/);
+    expect(newDailyRes.body).toMatch(/data-assign-group="single"(?!\s+hidden)/);
+    expect(newDailyRes.body).toMatch(/data-assign-group="multi"\s+hidden/);
+    expect(newDailyRes.body).toMatch(/data-assign-group="rotate"\s+hidden/);
+    expect(newDailyRes.body).toMatch(/data-assign-group="any_child"\s+hidden/);
+
+    // 2. New bonus chore (?type=bonus)
+    const newBonusRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/admin/chores/new?type=bonus',
+      headers: { cookie: dadCookie },
+    });
+    expect(newBonusRes.statusCode).toBe(200);
+    expect(newBonusRes.body).toMatch(/data-bonus-only(?!\s+hidden)/);
+    expect(newBonusRes.body).toMatch(/data-regular-only\s+hidden/);
+    expect(newBonusRes.body).toMatch(/data-sched-group="daily"\s+hidden/);
+    expect(newBonusRes.body).toMatch(/data-assign-group="any_child"(?!\s+hidden)/);
+    expect(newBonusRes.body).toMatch(/data-assign-group="single"\s+hidden/);
+    expect(newBonusRes.body).toMatch(/data-assign-group="multi"\s+hidden/);
+
+    // 3. Fortnightly chore edit (every_n_weeks, interval: 2)
+    const fortnightly = ctx.db
+      .prepare("SELECT id FROM chores WHERE title = 'Empty downstairs bathroom bin'")
+      .get();
+    const editRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/admin/chores/${fortnightly.id}/edit`,
+      headers: { cookie: dadCookie },
+    });
+    expect(editRes.statusCode).toBe(200);
+    expect(editRes.body).not.toContain('data-is-new');
+    expect(editRes.body).toMatch(/data-sched-group="every_n_weeks"(?!\s+hidden)/);
+    expect(editRes.body).toMatch(/data-week-offset-field(?!\s+hidden)/);
+    expect(editRes.body).toMatch(/data-assign-group="multi"(?!\s+hidden)/);
+    expect(editRes.body).toMatch(/data-assign-group="single"\s+hidden/);
+  });
+
+  it('includes assigned member names in the Next 4 Weeks Preview table on chore edit pages', async () => {
+    ctx = await createTestContext({ fixed: '2026-12-14T08:00:00' });
+    const { cookieHeader: dadCookie } = await ctx.loginAs('dad');
+    const son = ctx.db.prepare("SELECT * FROM members WHERE username = 'son'").get();
+    const daughter = ctx.db.prepare("SELECT * FROM members WHERE username = 'daughter'").get();
+
+    const extractPreviewRows = (html) => {
+      const sectionMatch = /id="chore-preview-heading"[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/.exec(
+        html
+      );
+      expect(sectionMatch).toBeTruthy();
+      expect(html).toContain('<th scope="col">Assigned to</th>');
+      return [...sectionMatch[1].matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) =>
+        [...m[1].matchAll(/<td>([\s\S]*?)<\/td>/g)].map((td) => td[1].trim())
+      );
+    };
+
+    // 1. rotate_weekly (daily Mon-Fri): week 0 Son, week 1 Daughter, week 2 Son, week 3 Daughter
+    const dishwasher = ctx.db
+      .prepare("SELECT * FROM chores WHERE title = 'Empty & fill the dishwasher'")
+      .get();
+    const dwRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/admin/chores/${dishwasher.id}/edit`,
+      headers: { cookie: dadCookie },
+    });
+    expect(dwRes.statusCode).toBe(200);
+    const dwRows = extractPreviewRows(dwRes.body);
+    expect(dwRows).toHaveLength(20);
+    expect(dwRows.slice(0, 5).map((r) => r[1])).toEqual(Array(5).fill(son.display_name));
+    expect(dwRows.slice(5, 10).map((r) => r[1])).toEqual(Array(5).fill(daughter.display_name));
+    expect(dwRows.slice(10, 15).map((r) => r[1])).toEqual(Array(5).fill(son.display_name));
+    expect(dwRows.slice(15, 20).map((r) => r[1])).toEqual(Array(5).fill(daughter.display_name));
+
+    // Flipping rota_offset to 1 flips week 0 to Daughter and week 1 to Son
+    ctx.db.prepare("UPDATE settings SET value = '1' WHERE key = 'rota_offset'").run();
+    const dwSwappedRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/admin/chores/${dishwasher.id}/edit`,
+      headers: { cookie: dadCookie },
+    });
+    const dwSwappedRows = extractPreviewRows(dwSwappedRes.body);
+    expect(dwSwappedRows.slice(0, 5).map((r) => r[1])).toEqual(
+      Array(5).fill(daughter.display_name)
+    );
+    expect(dwSwappedRows.slice(5, 10).map((r) => r[1])).toEqual(Array(5).fill(son.display_name));
+    ctx.db.prepare("UPDATE settings SET value = '0' WHERE key = 'rota_offset'").run();
+
+    // 2. alternate (fortnightly): Son then Daughter, stays consistent after completing first occurrence
+    const bin = ctx.db
+      .prepare("SELECT * FROM chores WHERE title = 'Empty downstairs bathroom bin'")
+      .get();
+    const binRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/admin/chores/${bin.id}/edit`,
+      headers: { cookie: dadCookie },
+    });
+    expect(binRes.statusCode).toBe(200);
+    const binRows = extractPreviewRows(binRes.body);
+    expect(binRows).toHaveLength(2);
+    expect(binRows.map((r) => r[1])).toEqual([son.display_name, daughter.display_name]);
+
+    await ctx.app.chores.scheduler.tick();
+    const binOcc = ctx.db
+      .prepare("SELECT * FROM occurrences WHERE chore_id = ? AND period_key = '2026-12-14'")
+      .get(bin.id);
+    expect(binOcc).toBeTruthy();
+    ctx.db.prepare("UPDATE occurrences SET status = 'done' WHERE id = ?").run(binOcc.id);
+    ctx.db.prepare('UPDATE chores SET rotation_index = 1 WHERE id = ?').run(bin.id);
+
+    const binAfterDoneRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/admin/chores/${bin.id}/edit`,
+      headers: { cookie: dadCookie },
+    });
+    expect(binAfterDoneRes.statusCode).toBe(200);
+    expect(extractPreviewRows(binAfterDoneRes.body).map((r) => r[1])).toEqual([
+      son.display_name,
+      daughter.display_name,
+    ]);
+
+    // 3. member: Son on every row
+    const sonBin = ctx.db
+      .prepare('SELECT * FROM chores WHERE title = ?')
+      .get(`Empty ${son.display_name}'s bedroom bin`);
+    expect(sonBin).toBeTruthy();
+    const sonBinRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/admin/chores/${sonBin.id}/edit`,
+      headers: { cookie: dadCookie },
+    });
+    expect(sonBinRes.statusCode).toBe(200);
+    const sonBinRows = extractPreviewRows(sonBinRes.body);
+    expect(sonBinRows.length).toBeGreaterThan(0);
+    expect(sonBinRows.every((r) => r[1] === son.display_name)).toBe(true);
+
+    // 4. each: "Son, Daughter"
+    const nowIso = ctx.clock.nowIso();
+    const eachInfo = ctx.db
+      .prepare(
+        `INSERT INTO chores (
+           title, description, icon, assignment_json, schedule_json,
+           rotation_index, overdue_impacts_json, requires_approval,
+           pause_on_holiday, pause_on_school_holiday, is_bonus, active,
+           sort_order, created_at, updated_at
+         ) VALUES (?, '', '🧹', ?, ?, 0, '[]', 0, 1, 0, 0, 1, 99, ?, ?)`
+      )
+      .run(
+        'Tidy shared playroom',
+        JSON.stringify({ type: 'each', member_ids: [son.id, daughter.id] }),
+        JSON.stringify({
+          type: 'every_n_weeks',
+          interval: 1,
+          week_offset: 0,
+          appears: { day: 1, time: '08:00' },
+          due: { day: 7, time: '18:00' },
+        }),
+        nowIso,
+        nowIso
+      );
+    const eachRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/admin/chores/${Number(eachInfo.lastInsertRowid)}/edit`,
+      headers: { cookie: dadCookie },
+    });
+    expect(eachRes.statusCode).toBe(200);
+    const eachRows = extractPreviewRows(eachRes.body);
+    expect(eachRows).toHaveLength(4);
+    expect(eachRows.every((r) => r[1] === `${son.display_name}, ${daughter.display_name}`)).toBe(
+      true
+    );
+  });
 });

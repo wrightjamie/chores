@@ -4,6 +4,20 @@
 <% const action = c ? `/admin/chores/${c.id}` : '/admin/chores'; %>
 <% const atype = c ? c.assignment.type : (it.defaultBonus ? 'any_child' : 'member'); %>
 <% const stype = c ? c.schedule.type : (it.defaultBonus ? 'bonus' : 'daily'); %>
+<% const isDaily = stype === 'daily'; %>
+<% const isWeekly = stype === 'every_n_weeks'; %>
+<% const isTrigger = stype === 'trigger'; %>
+<% const isBonus = stype === 'bonus'; %>
+<% const isSingle = atype === 'member'; %>
+<% const isMulti = atype === 'each' || atype === 'alternate' || atype === 'rotate_weekly'; %>
+<% const isRotate = atype === 'rotate_weekly'; %>
+<% const isAnyChild = atype === 'any_child'; %>
+<% const intervalVal = c && c.schedule.interval ? Number(c.schedule.interval) : 1; %>
+<% const showWeekOffset = isWeekly && intervalVal > 1; %>
+<% const impacts = c ? c.impacts : ['notify_assignee', 'ha_lock_devices']; %>
+<% const hasHaWebhook = impacts.includes('ha_webhook'); %>
+<% const hasAdvancedCustomized = Boolean(c && (c.reminder_minutes_before != null || !c.pause_on_holiday || c.pause_on_school_holiday)); %>
+<% const fullDayLabels = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']; %>
 
 <section class="page-head">
   <h1><%= c ? `Edit: ${c.title}` : (it.defaultBonus ? 'New Bonus Chore' : 'New Chore') %></h1>
@@ -14,7 +28,7 @@
   <div class="alert alert-danger" role="alert">❌ <%= it.errorMsg %></div>
 <% } %>
 
-<form action="<%= action %>" method="post" class="card stack-form" data-chore-form>
+<form action="<%= action %>" method="post" class="card stack-form" data-chore-form<%= c ? '' : ' data-is-new' %>>
   <input type="hidden" name="_csrf" value="<%= it.csrfToken %>">
 
   <div class="form-row">
@@ -30,94 +44,22 @@
 
   <div class="field">
     <label for="description">Description &amp; Star Criteria (optional)</label>
-    <textarea id="description" name="description" rows="4" placeholder="e.g. 5★: Thorough and tidy&#10;3★: Mostly done&#10;1★: Incomplete"><%= c ? c.description : '' %></textarea>
+    <textarea id="description" name="description" rows="3" placeholder="e.g. 5★: Thorough and tidy&#10;3★: Mostly done&#10;1★: Incomplete"><%= c ? c.description : '' %></textarea>
   </div>
-
-  <fieldset>
-    <legend>Assignment</legend>
-    <div class="field">
-      <label for="assignment_type">Type</label>
-      <select id="assignment_type" name="assignment_type" data-toggle-source="assignment">
-        <option value="member" <%= atype === 'member' ? 'selected' : '' %>>Single member</option>
-        <option value="each" <%= atype === 'each' ? 'selected' : '' %>>Each listed member</option>
-        <option value="alternate" <%= atype === 'alternate' ? 'selected' : '' %>>Alternate (turn-based)</option>
-        <option value="rotate_weekly" <%= atype === 'rotate_weekly' ? 'selected' : '' %>>Rotate weekly</option>
-        <option value="any_child" <%= atype === 'any_child' ? 'selected' : '' %>>Any child (first to claim — ideal for bonus chores)</option>
-      </select>
-    </div>
-
-    <div class="field" data-assign-group="single">
-      <label for="member_id">Member</label>
-      <select id="member_id" name="member_id">
-        <% for (const m of it.members) { %>
-          <option value="<%= m.id %>" <%= c && c.assignment.member_id === m.id ? 'selected' : '' %>><%= m.display_name %></option>
-        <% } %>
-      </select>
-    </div>
-
-    <div class="field" data-assign-group="multi">
-      <span>Members (in order)</span>
-      <div class="checkbox-grid">
-        <% const selectedIds = c && c.assignment.member_ids ? c.assignment.member_ids : []; %>
-        <% for (const m of it.members) { %>
-          <label class="checkbox-row">
-            <input type="checkbox" name="member_ids" value="<%= m.id %>" <%= selectedIds.includes(m.id) ? 'checked' : '' %>>
-            <span><%= m.display_name %></span>
-          </label>
-        <% } %>
-      </div>
-    </div>
-
-    <div class="field" data-assign-group="rotate">
-      <label for="assign_week_offset">Weekly offset</label>
-      <input type="number" id="assign_week_offset" name="assign_week_offset" value="<%= c && c.assignment.week_offset != null ? c.assignment.week_offset : 0 %>">
-    </div>
-  </fieldset>
 
   <fieldset>
     <legend>Schedule</legend>
     <div class="field">
       <label for="schedule_type">Schedule type</label>
       <select id="schedule_type" name="schedule_type" data-toggle-source="schedule">
-        <option value="daily" <%= stype === 'daily' ? 'selected' : '' %>>Daily (selected weekdays)</option>
-        <option value="every_n_weeks" <%= stype === 'every_n_weeks' ? 'selected' : '' %>>Every N weeks</option>
-        <option value="trigger" <%= stype === 'trigger' ? 'selected' : '' %>>Trigger-only (e.g. Dinner)</option>
-        <option value="bonus" <%= stype === 'bonus' ? 'selected' : '' %>>Bonus (parent-opened, boosts weekly score)</option>
+        <option value="daily" <%= isDaily ? 'selected' : '' %>>Daily (selected weekdays)</option>
+        <option value="every_n_weeks" <%= isWeekly ? 'selected' : '' %>>Every N weeks</option>
+        <option value="trigger" <%= isTrigger ? 'selected' : '' %>>Trigger-only (e.g. Dinner)</option>
+        <option value="bonus" <%= isBonus ? 'selected' : '' %>>Bonus (on-demand, boosts weekly score)</option>
       </select>
     </div>
 
-    <div class="stack-form" data-bonus-only>
-      <div class="field">
-        <label for="bonus_points_per_star">Bonus score per star (optional override, 0–5)</label>
-        <input
-          type="number"
-          id="bonus_points_per_star"
-          name="bonus_points_per_star"
-          min="0"
-          max="5"
-          step="0.05"
-          value="<%= c && c.bonus_points_per_star != null ? c.bonus_points_per_star : '' %>"
-          placeholder="Default (<%= it.globalBonusPointsPerStar %>)"
-        >
-        <span class="muted small">Leave blank to use the global default (+<%= it.globalBonusPointsPerStar %>★ per star from Settings).</span>
-      </div>
-      <div class="field">
-        <label for="bonus_expiry_minutes">Default offer expiry in minutes (optional, 5–1440)</label>
-        <input
-          type="number"
-          id="bonus_expiry_minutes"
-          name="bonus_expiry_minutes"
-          min="5"
-          max="1440"
-          step="5"
-          value="<%= c && c.bonus_expiry_minutes != null ? c.bonus_expiry_minutes : '' %>"
-          placeholder="Default (<%= it.globalBonusExpiryMinutes %> min / <%= it.globalBonusExpiryLabel %>)"
-        >
-        <span class="muted small">Leave blank to use the global default (<%= it.globalBonusExpiryMinutes %> min / <%= it.globalBonusExpiryLabel %> from Settings). Unclaimed offers expire automatically after this time.</span>
-      </div>
-    </div>
-
-    <div data-sched-group="daily">
+    <div class="stack-form" data-sched-group="daily"<%= isDaily ? '' : ' hidden' %>>
       <div class="checkbox-grid">
         <% const days = c && c.schedule.days ? c.schedule.days : [1, 2, 3, 4, 5]; %>
         <% const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']; %>
@@ -140,29 +82,40 @@
       </div>
     </div>
 
-    <div data-sched-group="every_n_weeks">
+    <div class="stack-form" data-sched-group="every_n_weeks"<%= isWeekly ? '' : ' hidden' %>>
       <div class="form-row">
         <div class="field">
           <label for="interval">Every N weeks</label>
-          <input type="number" id="interval" name="interval" min="1" max="52" value="<%= c && c.schedule.interval ? c.schedule.interval : 1 %>">
+          <input type="number" id="interval" name="interval" min="1" max="52" value="<%= intervalVal %>">
         </div>
-        <div class="field">
+        <div class="field" data-week-offset-field<%= showWeekOffset ? '' : ' hidden' %>>
           <label for="week_offset">Week offset</label>
-          <input type="number" id="week_offset" name="week_offset" min="0" value="<%= c && c.schedule.week_offset != null ? c.schedule.week_offset : 0 %>">
+          <input type="number" id="week_offset" name="week_offset" min="0" max="<%= Math.max(0, intervalVal - 1) %>" value="<%= c && c.schedule.week_offset != null ? c.schedule.week_offset : 0 %>">
+          <span class="field-hint">0 = this rotation week, 1 = next, etc.</span>
         </div>
       </div>
       <div class="form-row">
         <div class="field">
-          <label for="weekly_appears_day">Appears day (1=Mon..7=Sun)</label>
-          <input type="number" id="weekly_appears_day" name="weekly_appears_day" min="1" max="7" value="<%= c && c.schedule.appears?.day ? c.schedule.appears.day : 1 %>">
+          <label for="weekly_appears_day">Appears day</label>
+          <select id="weekly_appears_day" name="weekly_appears_day">
+            <% const appearsDay = c && c.schedule.appears?.day ? Number(c.schedule.appears.day) : 1; %>
+            <% for (let d = 1; d <= 7; d += 1) { %>
+              <option value="<%= d %>" <%= appearsDay === d ? 'selected' : '' %>><%= fullDayLabels[d - 1] %></option>
+            <% } %>
+          </select>
         </div>
         <div class="field">
           <label for="weekly_appears_time">Appears time</label>
           <input type="time" id="weekly_appears_time" name="weekly_appears_time" value="<%= c && c.schedule.appears?.time ? c.schedule.appears.time : '00:00' %>">
         </div>
         <div class="field">
-          <label for="weekly_due_day">Due day (1=Mon..7=Sun)</label>
-          <input type="number" id="weekly_due_day" name="weekly_due_day" min="1" max="7" value="<%= c && c.schedule.due?.day ? c.schedule.due.day : 4 %>">
+          <label for="weekly_due_day">Due day</label>
+          <select id="weekly_due_day" name="weekly_due_day">
+            <% const dueDay = c && c.schedule.due?.day ? Number(c.schedule.due.day) : 4; %>
+            <% for (let d = 1; d <= 7; d += 1) { %>
+              <option value="<%= d %>" <%= dueDay === d ? 'selected' : '' %>><%= fullDayLabels[d - 1] %></option>
+            <% } %>
+          </select>
         </div>
         <div class="field">
           <label for="weekly_due_time">Due time</label>
@@ -170,40 +123,121 @@
         </div>
       </div>
     </div>
+
+    <p class="field-hint" data-sched-group="trigger"<%= isTrigger ? '' : ' hidden' %>>
+      Runs only when fired by a trigger. Attach this chore in <strong>Settings → Triggers</strong>.
+    </p>
+
+    <div class="form-row" data-bonus-only<%= isBonus ? '' : ' hidden' %>>
+      <div class="field">
+        <label for="bonus_points_per_star">Bonus score per star (optional, 0–5)</label>
+        <input
+          type="number"
+          id="bonus_points_per_star"
+          name="bonus_points_per_star"
+          min="0"
+          max="5"
+          step="0.05"
+          value="<%= c && c.bonus_points_per_star != null ? c.bonus_points_per_star : '' %>"
+          placeholder="Default (+<%= it.globalBonusPointsPerStar %>★)"
+        >
+        <span class="field-hint">Blank uses global default (+<%= it.globalBonusPointsPerStar %>★/star).</span>
+      </div>
+      <div class="field">
+        <label for="bonus_expiry_minutes">Default offer expiry (min, optional)</label>
+        <input
+          type="number"
+          id="bonus_expiry_minutes"
+          name="bonus_expiry_minutes"
+          min="5"
+          max="1440"
+          step="5"
+          value="<%= c && c.bonus_expiry_minutes != null ? c.bonus_expiry_minutes : '' %>"
+          placeholder="Default (<%= it.globalBonusExpiryMinutes %>m / <%= it.globalBonusExpiryLabel %>)"
+        >
+        <span class="field-hint">Blank uses global default (<%= it.globalBonusExpiryLabel %>). Unclaimed offers expire automatically.</span>
+      </div>
+    </div>
   </fieldset>
 
   <fieldset>
-    <legend>Overdue Impacts &amp; Options</legend>
-    <div data-regular-only class="stack-form">
-      <% const impacts = c ? c.impacts : ['notify_assignee', 'ha_lock_devices']; %>
-      <div class="checkbox-grid">
-        <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="notify_assignee" <%= impacts.includes('notify_assignee') ? 'checked' : '' %>><span>Notify assignee</span></label>
-        <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="notify_parents" <%= impacts.includes('notify_parents') ? 'checked' : '' %>><span>Notify parents</span></label>
-        <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="ha_lock_devices" <%= impacts.includes('ha_lock_devices') ? 'checked' : '' %>><span>Lock devices via Home Assistant</span></label>
-        <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="ha_webhook" <%= impacts.includes('ha_webhook') ? 'checked' : '' %>><span>Custom HA action</span></label>
-      </div>
+    <legend>Assignment</legend>
+    <div class="field">
+      <label for="assignment_type">Type</label>
+      <select id="assignment_type" name="assignment_type" data-toggle-source="assignment">
+        <option value="member" <%= isSingle ? 'selected' : '' %>>Single member</option>
+        <option value="each" <%= atype === 'each' ? 'selected' : '' %>>Each listed member</option>
+        <option value="alternate" <%= atype === 'alternate' ? 'selected' : '' %>>Alternate (turn-based)</option>
+        <option value="rotate_weekly" <%= isRotate ? 'selected' : '' %>>Rotate weekly</option>
+        <option value="any_child" <%= isAnyChild ? 'selected' : '' %>>Any child (first to claim)</option>
+      </select>
+    </div>
 
-      <div class="form-row">
-        <div class="field">
-          <label for="overdue_ha_action">Custom HA action string (optional)</label>
-          <input type="text" id="overdue_ha_action" name="overdue_ha_action" value="<%= c && c.overdue_ha_action ? c.overdue_ha_action : '' %>">
-        </div>
+    <div class="field" data-assign-group="single"<%= isSingle ? '' : ' hidden' %>>
+      <label for="member_id">Member</label>
+      <select id="member_id" name="member_id">
+        <% for (const m of it.members) { %>
+          <option value="<%= m.id %>" <%= c && c.assignment.member_id === m.id ? 'selected' : '' %>><%= m.display_name %></option>
+        <% } %>
+      </select>
+    </div>
+
+    <div class="field" data-assign-group="multi"<%= isMulti ? '' : ' hidden' %>>
+      <span>Members (in order)</span>
+      <div class="checkbox-grid">
+        <% const selectedIds = c && c.assignment.member_ids ? c.assignment.member_ids : []; %>
+        <% for (const m of it.members) { %>
+          <label class="checkbox-row">
+            <input type="checkbox" name="member_ids" value="<%= m.id %>" <%= selectedIds.includes(m.id) ? 'checked' : '' %>>
+            <span><%= m.display_name %></span>
+          </label>
+        <% } %>
+      </div>
+    </div>
+
+    <div class="field" data-assign-group="rotate"<%= isRotate ? '' : ' hidden' %>>
+      <label for="assign_week_offset">Weekly offset</label>
+      <input type="number" id="assign_week_offset" name="assign_week_offset" value="<%= c && c.assignment.week_offset != null ? c.assignment.week_offset : 0 %>">
+      <span class="field-hint">Shifts which member starts first on the weekly rotation.</span>
+    </div>
+
+    <p class="field-hint" data-assign-group="any_child"<%= isAnyChild ? '' : ' hidden' %>>
+      First eligible child to claim gets it.
+    </p>
+  </fieldset>
+
+  <fieldset data-regular-only<%= isBonus ? ' hidden' : '' %>>
+    <legend>Overdue &amp; Reminders</legend>
+    <div class="checkbox-grid">
+      <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="notify_assignee" <%= impacts.includes('notify_assignee') ? 'checked' : '' %>><span>Notify assignee</span></label>
+      <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="notify_parents" <%= impacts.includes('notify_parents') ? 'checked' : '' %>><span>Notify parents</span></label>
+      <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="ha_lock_devices" <%= impacts.includes('ha_lock_devices') ? 'checked' : '' %>><span>Lock devices via Home Assistant</span></label>
+      <label class="checkbox-row"><input type="checkbox" name="overdue_impacts" value="ha_webhook" data-ha-webhook-toggle <%= hasHaWebhook ? 'checked' : '' %>><span>Custom HA action</span></label>
+    </div>
+
+    <div class="field" data-ha-action-field<%= hasHaWebhook ? '' : ' hidden' %>>
+      <label for="overdue_ha_action">Custom HA action string</label>
+      <input type="text" id="overdue_ha_action" name="overdue_ha_action" value="<%= c && c.overdue_ha_action ? c.overdue_ha_action : '' %>">
+    </div>
+
+    <details class="form-advanced"<%= hasAdvancedCustomized ? ' open' : '' %>>
+      <summary>More options (reminders &amp; holiday pauses)</summary>
+      <div class="form-advanced-body stack-form">
         <div class="field">
           <label for="reminder_minutes_before">Reminder minutes before due (optional)</label>
           <input type="number" id="reminder_minutes_before" name="reminder_minutes_before" min="1" value="<%= c && c.reminder_minutes_before != null ? c.reminder_minutes_before : '' %>">
         </div>
+        <div class="checkbox-grid" data-scheduled-only<%= isDaily || isWeekly ? '' : ' hidden' %>>
+          <label class="checkbox-row"><input type="checkbox" name="pause_on_holiday" value="1" <%= !c || c.pause_on_holiday ? 'checked' : '' %>><span>Pause during chore pause</span></label>
+          <label class="checkbox-row"><input type="checkbox" name="pause_on_school_holiday" value="1" <%= c && c.pause_on_school_holiday ? 'checked' : '' %>><span>Pause during school holidays</span></label>
+        </div>
       </div>
-
-      <div class="checkbox-grid">
-        <label class="checkbox-row"><input type="checkbox" name="pause_on_holiday" value="1" <%= !c || c.pause_on_holiday ? 'checked' : '' %>><span>Pause during chore pause</span></label>
-        <label class="checkbox-row"><input type="checkbox" name="pause_on_school_holiday" value="1" <%= c && c.pause_on_school_holiday ? 'checked' : '' %>><span>Pause during school holidays</span></label>
-      </div>
-    </div>
-
-    <div class="checkbox-grid">
-      <label class="checkbox-row"><input type="checkbox" name="requires_approval" value="1" <%= c && c.requires_approval ? 'checked' : '' %>><span>Requires parent approval (Quality Control)</span></label>
-    </div>
+    </details>
   </fieldset>
+
+  <div class="checkbox-grid">
+    <label class="checkbox-row"><input type="checkbox" name="requires_approval" value="1" <%= c && c.requires_approval ? 'checked' : '' %>><span>Requires parent approval (Quality Control)</span></label>
+  </div>
 
   <button type="submit" class="btn btn-primary btn-lg">Save Chore</button>
 </form>
@@ -231,15 +265,29 @@
 <% } %>
 
 <% if (it.preview && it.preview.length > 0) { %>
-  <section class="card">
-    <h2>Next 4 Weeks Preview</h2>
-    <table class="data-table">
-      <thead><tr><th>Date</th><th>Appears</th><th>Due</th></tr></thead>
-      <tbody>
-        <% for (const p of it.preview) { %>
-          <tr><td><%= p.date %></td><td><%= p.appears %></td><td><%= p.due %></td></tr>
-        <% } %>
-      </tbody>
-    </table>
+  <section class="card" aria-labelledby="chore-preview-heading">
+    <h2 id="chore-preview-heading">Next 4 Weeks Preview</h2>
+    <div tabindex="0" role="region" aria-labelledby="chore-preview-heading" class="table-wrapper">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col">Assigned to</th>
+            <th scope="col">Appears</th>
+            <th scope="col">Due</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% for (const p of it.preview) { %>
+            <tr>
+              <td><%= p.date %></td>
+              <td><%= p.assignee %></td>
+              <td><%= p.appears %></td>
+              <td><%= p.due %></td>
+            </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
   </section>
 <% } %>

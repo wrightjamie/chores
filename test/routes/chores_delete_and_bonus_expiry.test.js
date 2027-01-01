@@ -354,6 +354,12 @@ describe('chore deletion, bonus offer expiry, claim API, settings nav fix, and i
     );
     expect(choresRes.body).not.toMatch(/href="\/admin"\s+class="[^"]*is-active/);
     expect(choresRes.body).not.toMatch(/href="\/admin"[^>]*aria-current="page"/);
+    expect(choresRes.body).toContain('<symbol id="icon-edit"');
+    expect(choresRes.body).toContain('<symbol id="icon-delete"');
+    expect(choresRes.body).toContain('<use href="#icon-edit"');
+    expect(choresRes.body).toContain('<use href="#icon-delete"');
+    expect(choresRes.body).toMatch(/aria-label="Edit [^"]+"/);
+    expect(choresRes.body).toMatch(/aria-label="Delete [^"]+"/);
 
     // Check Dashboard still highlights Home (not Settings)
     const dashRes = await ctx.app.inject({

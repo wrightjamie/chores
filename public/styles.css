@@ -1397,6 +1397,48 @@
     align-items: center;
   }
 
+  .chore-actions {
+    flex-wrap: nowrap;
+  }
+
+  .svg-sprite {
+    position: absolute;
+    inline-size: 0;
+    block-size: 0;
+    overflow: hidden;
+  }
+
+  .btn-icon {
+    inline-size: 36px;
+    block-size: 36px;
+    min-block-size: 36px;
+    padding: 0;
+    flex: none;
+  }
+
+  .btn-svg-icon {
+    inline-size: 1.05rem;
+    block-size: 1.05rem;
+    flex: none;
+    pointer-events: none;
+  }
+
+  .btn-icon-danger {
+    background: var(--surface);
+    @supports (color: color-mix(in oklch, white, black)) {
+      background: color-mix(in oklch, var(--surface-subtle) 55%, var(--surface));
+    }
+    border-color: var(--border);
+    color: var(--danger);
+  }
+
+  .btn-icon-danger:hover:not(:disabled),
+  .btn-icon-danger:focus-visible {
+    background: var(--danger-bg);
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+
   .dialog-presets,
   .dialog-actions {
     display: flex;
